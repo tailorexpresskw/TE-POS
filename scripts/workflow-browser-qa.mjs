@@ -53,7 +53,7 @@ try{
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
     await send('Input.insertText',{text});await sleep(500);
   }
-  async function exportInvoice(label,name,width){
+  async function exportInvoice(label,name,width,expectedText=['Hem to 90 cm']){
     const before=new Set((await(await fetch('http://127.0.0.1:9334/json/list')).json()).map(p=>p.id));
     await click(label);let target;
     for(let n=0;n<50;n++){target=(await(await fetch('http://127.0.0.1:9334/json/list')).json()).find(p=>!before.has(p.id)&&p.type==='page');if(target)break;await sleep(150);}
@@ -66,7 +66,7 @@ try{
       for(let n=0;n<50;n++){const r=await call('Runtime.evaluate',{expression:"typeof sizePaper==='function'||typeof prepare==='function'",returnByValue:true});if(r.result.value)break;await sleep(100);}
       await call('Runtime.evaluate',{expression:"(typeof sizePaper==='function'?sizePaper:prepare)()",awaitPromise:true});
       const details=(await call('Runtime.evaluate',{expression:"JSON.stringify({text:document.body.innerText,overflow:document.documentElement.scrollWidth>innerWidth,paper:document.querySelector('#paper').textContent})",returnByValue:true})).result.value;
-      const info=JSON.parse(details);assert.ok(info.text.includes('Hem to 90 cm'));assert.equal(info.overflow,false);assert.ok(info.paper.includes(name==='invoice-whatsapp'?'108mm':'80mm'));
+      const info=JSON.parse(details);for(const text of expectedText)assert.ok(info.text.includes(text),'Invoice must contain: '+text);assert.equal(info.overflow,false);assert.ok(info.paper.includes(name.includes('whatsapp')?'108mm':'80mm'));
       if(name==='invoice-tailor-work'){assert.ok(!info.text.includes('55551234'));assert.ok(!info.text.includes('2.000'));}
       const pdf=await call('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false,marginTop:0,marginBottom:0,marginLeft:0,marginRight:0});
       writeFileSync(path.join(output,name+'.pdf'),Buffer.from(pdf.data,'base64'));
@@ -77,6 +77,7 @@ try{
   const has=text=>`(document.body.innerText.includes(${JSON.stringify(text)})||[...document.querySelectorAll('input,textarea')].some(e=>(e.value||'').includes(${JSON.stringify(text)}))||[...document.querySelectorAll('[aria-label]')].some(e=>(e.getAttribute('aria-label')||'').includes(${JSON.stringify(text)})))`;
   async function account(role){await send('Network.setCookie',{name:'te_pos_session',value:sessions[role],url:base,httpOnly:true,sameSite:'Strict'});await send('Page.navigate',{url:base+'/pos/'});await wait("!!document.querySelector('flt-semantics-placeholder')");await evaluate("document.querySelector('flt-semantics-placeholder').click()");if(role!=='tailor')await click('Zahra Complex');await wait(has(role==='admin'?'Admin Dashboard':role==='reception'?'Reception Dashboard':role==='manager'?'Branch Manager Dashboard':role==='supervisor'?'Supervisor Dashboard':'Tailor Dashboard'));await sleep(400);}
   await send('Page.enable');await send('Runtime.enable');await send('Network.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  if(!process.env.CHECKOUT_ONLY){
   await account('admin');await screenshot('admin-dashboard');
   await wait('!!navigator.serviceWorker.controller');
   const appManifest=await send('Page.getAppManifest');assert.equal(JSON.parse(appManifest.data).display,'standalone');
@@ -140,6 +141,28 @@ try{
   await account('supervisor');await click('Refunds');await wait(has('Customer returned one garment'));await screenshot('refund-credit-notes');
   await account('supervisor');await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(500);await screenshot('supervisor-exceptions-phone');
   await click('Notifications');await wait(has('Backjob created'));await wait(has('Refund recorded'));await wait(has('Invoice cancelled'));await screenshot('important-notifications-phone');
-  assert.deepEqual(errors,[],'Browser runtime exceptions');console.log('Chrome workflow QA passed: desktop/phone dashboards, assignment, reception review, backjobs, refund/cancellation alerts, customer details, receipt/WhatsApp/work-slip PDFs, PWA installability and notification privacy. No WhatsApp messages or real device alerts were sent.');
+  }
+  // Exercise the compiled first-invoice flow against the real isolated POS API.
+  const beforeCheckout=browserDeliveries.size;
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await account('reception');await click('POS');
+  const service=(await get('boot')).catalogue.find(p=>p.id==='1001');await click(service.name);await click('Pay & Print');await click('Add home delivery');await wait(has('Add delivery to invoice'));
+  // Canvas coordinates are taken from the captured 1440x900 desktop form.
+  // Nested Flutter semantic input rectangles do not match the painted fields.
+  for(const [y,text]of [[316,'First Invoice Customer'],[372,'55559876'],[440,'Block 10, Street 4, House 2']]){
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:540,y,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:540,y,button:'left',clickCount:1});await send('Input.insertText',{text});await sleep(300);
+  }
+  await screenshot('first-invoice-delivery-editor');
+  await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(300);await screenshot('first-invoice-delivery-editor-phone');
+  await click('Add delivery to invoice');await wait(has('Edit home delivery'));await screenshot('first-invoice-delivery-payment-phone');
+  // Flutter's inactive semantic input has an empty native value. The payment
+  // screenshot and EditableText widget regression verify the displayed 4.000.
+  await click('Record & print');await wait(has('Home delivery included: 2.000 KWD'));
+  const first=app.storage.sqlite.prepare('SELECT * FROM orders WHERE delivery_fee>0 ORDER BY created_at DESC LIMIT 1').get();assert.ok(first);assert.equal(first.total,4000);assert.equal(first.paid,4000);assert.equal(first.phone,'55559876');assert.equal(first.address,'Block 10, Street 4, House 2');
+  const draft=app.storage.sqlite.prepare('SELECT * FROM customer_deliveries WHERE order_id=?').get(first.id);assert.equal(draft.delivery_invoice_id,first.id);assert.equal(draft.desired_status,'draft');assert.equal(draft.remote_id,'');assert.equal(browserDeliveries.size,beforeCheckout,'The new first invoice must not enter inventory before approval');
+  const expectedInvoice=['Home delivery','Block 10, Street 4, House 2','55559876','4.000'];
+  await screenshot('first-invoice-delivery-receipt-phone');await exportInvoice('Print receipt / Save PDF','first-invoice-delivery-print',500,expectedInvoice);await exportInvoice('WhatsApp PDF / mobile layout','first-invoice-delivery-whatsapp',390,expectedInvoice);
+  await click('Customer home delivery');await wait(has('Awaiting reception approval'));await wait(has('Block 10, Street 4, House 2'));await screenshot('first-invoice-delivery-approval-phone');
+  assert.deepEqual(errors,[],'Browser runtime exceptions');console.log(process.env.CHECKOUT_ONLY?'Chrome checkout QA passed: desktop/phone delivery entry, first-invoice services and fee, saved contact details, local-only approval draft and receipt/WhatsApp PDFs. No messages or live inventory requests were sent.':'Chrome workflow QA passed: desktop/phone checkout delivery, one invoice with services and fee, contact details, local-only approval draft, dashboards, assignments, reception review, backjobs, refunds, receipt/WhatsApp/work-slip PDFs, PWA and notification privacy. No WhatsApp messages or live inventory requests were sent.');
   await send('Browser.close').catch(()=>{});
 }finally{ws?.close();if(child.exitCode===null)child.kill();await app.close();}

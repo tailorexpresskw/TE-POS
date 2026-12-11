@@ -55,6 +55,10 @@ String invoiceHtml(
   String? fontBase,
 }) {
   final lines = (order['lines'] as List? ?? []).cast<Map>();
+  final deliveryFee = (order['delivery_fee'] as num?)?.toInt() ?? 0;
+  final delivery = order['delivery_details'] is Map
+      ? order['delivery_details'] as Map
+      : <String, dynamic>{};
   final reversed = ['Voided', 'Refunded'].contains(order['status']);
   final credit = ['refund', 'cancellation'].contains(order['document_type']);
   final refunded = (order['refunded_total'] as num?) ?? 0;
@@ -103,7 +107,10 @@ ${lines.indexed.map((entry) {
 </tbody></table></section><div class="rule"></div>
 ${row('Gross / الإجمالي', money(order['subtotal'] ?? order['total']), bold: true)}
 ${row('Discount / الخصم', money(order['discount'] ?? 0))}
-${(order['extra'] ?? 0) == 0 ? '' : row('Extra', money(order['extra']))}
+${((order['extra'] ?? 0) - deliveryFee) == 0 ? '' : row('Extra', money((order['extra'] ?? 0) - deliveryFee))}
+${delivery.isEmpty ? '' : row('Home delivery', '${money(deliveryFee)} KWD · ${delivery['areaName'] ?? ''}')}
+${(delivery['dueDate'] ?? '') == '' ? '' : row('Delivery date', delivery['dueDate'])}
+${(delivery['note'] ?? '') == '' ? '' : row('Delivery instructions', delivery['note'])}
 <div class="total">${row('Net Amount / المبلغ الصافي', money(order['total']))}</div>
 ${refunded == 0 ? '' : row('Refunds / cancellations', money(refunded))}
 ${refunded == 0 ? '' : row('Current amount', money((order['total'] as num) - refunded), bold: true)}

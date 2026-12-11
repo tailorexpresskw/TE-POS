@@ -7,7 +7,7 @@ import {createAdjustments} from './adjustments.ts';
 import type {Database, DocumentStore, Row} from './storage.ts';
 
 type ShiftControls={branch:(member:Row,branch:string,request?:Request)=>void;read:(member:Row,id:string)=>Row;write:(member:Row,id:string,body:Row)=>Row;alerts:(member:Row,url:URL)=>Row;inbox:(member:Row)=>{items:Row[];unread:number};mark:(member:Row,id:string)=>Row};
-type DeliveryControls={configured:boolean;config:(member:Row)=>Promise<Row>;saveConfig:(member:Row,body:Row)=>Promise<Row>;options:(sale:Row)=>Promise<Row>;read:(sale:Row)=>Row|null;write:(member:Row,sale:Row,body:Row)=>Promise<Row>};
+type DeliveryControls={configured:boolean;config:(member:Row)=>Promise<Row>;saveConfig:(member:Row,body:Row)=>Promise<Row>;options:(sale:Row)=>Promise<Row>;checkoutOptions:(branch:string)=>Promise<Row>;checkout:(member:Row,branch:string,input:Row)=>Promise<Row>;read:(sale:Row)=>Row|null;write:(member:Row,sale:Row,body:Row)=>Promise<Row>};
 export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; setPassword:(id:string,password:string)=>Promise<void>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls}) {
 const now=()=>new Date().toISOString();
 const uuid=()=>crypto.randomUUID();
@@ -50,7 +50,7 @@ async function catalogue() {
 async function order(member:Row,id:string) {
   const result=await first("SELECT o.*,COALESCE((SELECT group_concat(DISTINCT m2.name) FROM work_items w JOIN members m2 ON m2.id=w.tailor_id WHERE w.order_id=o.id AND w.status<>'Cancelled'),m.name) tailor_name,m.active tailor_active FROM orders o LEFT JOIN members m ON m.id=o.tailor_id WHERE o.id=?",id); check(result,'Sale not found.',404); await branchAccess(member,result.branch,true); return result;
 }
-function decode(row:Row) {return {...row,lines:JSON.parse(row.lines),net_total:netTotal(row),due:['refund','cancellation'].includes(row.document_type)?0:Math.max(0,netTotal(row)-row.paid)};}
+function decode(row:Row) {return {...row,lines:JSON.parse(row.lines),delivery_details:JSON.parse(row.delivery_details??'{}'),net_total:netTotal(row),due:['refund','cancellation'].includes(row.document_type)?0:Math.max(0,netTotal(row)-row.paid)};}
 function dateRange(url:URL) {
   const from=url.searchParams.get('from')||kuwaitDay(); const to=url.searchParams.get('to')||from;
   check(/^\d{4}-\d{2}-\d{2}$/.test(from)&&/^\d{4}-\d{2}-\d{2}$/.test(to)&&from<=to,'Select a valid date range.');
@@ -68,6 +68,7 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
   }
   if(path[0]==='tracking')return tracking.read(member,path[1],url);
   tracking.office(member);
+  if(path[0]==='delivery-options'){const branch=text(url.searchParams.get('branch'),100);await branchAccess(member,branch);check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.checkoutOptions(branch);}
   if(path[0]==='dashboard'){const [start,end]=dateRange(url);return tracking.dashboard(member,url,start,end);}
   if(path[0]==='exceptions'){const [start,end]=dateRange(url);return tracking.exceptions(member,url,start,end);}
   if(path[0]==='customers') {
@@ -146,6 +147,14 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     if(existing) {await branchAccess(member,existing.branch); return decode(existing);}
     const kind=text(body.kind,20); check(['sale','held','quotation'].includes(kind),'Invalid order type.');
     const totals=calculate(body,await catalogue(),isManagerRole(member.role));
+    let delivery:Row|null=null;
+    if(body.delivery!=null){
+      check(runtime.deliveries,'Delivery integration is unavailable.',503);
+      delivery=await runtime.deliveries.checkout(member,branch,body.delivery);
+      totals.extra=integer(totals.extra+delivery.fee,'Extra including delivery');
+      totals.total=integer(totals.total+delivery.fee,'Total including delivery');
+      await branchAccess(member,branch);
+    }
     const paymentList=body.payments??[]; check(Array.isArray(paymentList)&&paymentList.length<=8,'Invalid payments.');
     const payments=paymentList.map((p:any)=>({amount:integer(p.amount,'Payment',1),method:text(p.method,40),reference:text(p.reference,120)}));
     check(payments.every(p=>METHODS.includes(p.method)),'Unknown payment method.');
@@ -166,6 +175,11 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     const externalId=sourceId?`converted:${sourceId}`:null;
     operations.push(stmt('INSERT INTO orders (id,branch,bill,kind,customer_id,customer_name,phone,address,lines,subtotal,discount,extra,total,paid,notes,cashier,cashier_id,staff,aggregator,status,created_at,updated_at,due_date,version,external_id,coupon,tailor_id,job_status,assigned_at,job_updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,branch,bill,kind,customer?.id??null,customer?.name??'Walk-in customer',customer?.phone??'',customer?.address??'',JSON.stringify(totals.lines),totals.subtotal,totals.discount,totals.extra,totals.total,paid,text(body.notes,4000),member.name,member.user_id,staff,text(body.aggregator,100),kind==='held'?'Held':kind==='quotation'?'Quotation':'Ongoing',timestamp,timestamp,text(body.dueDate,30),0,externalId,text(body.coupon,50),tailorId||null,'Pending',tailorId?timestamp:'',tailorId?timestamp:''));
     if(tailorId&&kind==='sale')operations.push(tracking.event(member,{id,branch},'assigned',JSON.stringify({from:'',to:tailorId,note:'Assigned at invoicing'}),false,`assigned:${id}:0`));
+    if(delivery){
+      const payload={...delivery.payload,fee:delivery.fee,sourceOrderId:id,invoiceNo:bill,deliveryInvoiceId:id,customerChargeFils:delivery.fee};
+      operations.push(stmt('UPDATE orders SET delivery_fee=?,delivery_details=?,customer_name=?,phone=?,address=? WHERE id=?',delivery.fee,JSON.stringify(payload),payload.customerName,payload.customerPhone,payload.address,id));
+      if(kind==='sale')operations.push(stmt("INSERT INTO customer_deliveries(id,order_id,branch,payload,delivery_invoice_id,desired_status,sync_state,created_at,updated_at,created_by) VALUES (?,?,?,?,?,'draft','draft',?,?,?)",'pos-'+uuid(),id,branch,JSON.stringify(payload),id,timestamp,timestamp,member.id));
+    }
     if(kind==='sale')operations.push(...tracking.initialTasks(id,branch,totals.lines,tailorId,timestamp));
     if(kind==='sale')operations.push(stmt('INSERT INTO integration_events(id,order_id,branch,type,payload,created_at) VALUES (?,?,?,?,?,?)',uuid(),id,branch,'invoice.created',JSON.stringify({orderId:id,bill,branch,sourceId}),timestamp));
     for(const p of payments) operations.push(stmt('INSERT INTO payments (id,order_id,branch,amount,method,reference,actor,created_at) VALUES (?,?,?,?,?,?,?,?)',uuid(),id,branch,p.amount,p.method,p.reference,member.user_id,timestamp));

@@ -274,6 +274,17 @@ extension Cashier on AppState {
                   onPressed: heldOrders,
                   icon: const Icon(Icons.pause_circle_outline, size: 19),
                 ),
+                IconButton(
+                  tooltip: draftDelivery == null
+                      ? 'Home delivery: add address and phone'
+                      : 'Home delivery: edit address and phone',
+                  onPressed: busy ? null : editCheckoutDelivery,
+                  icon: Icon(
+                    Icons.local_shipping_outlined,
+                    size: 21,
+                    color: draftDelivery == null ? ink : green,
+                  ),
+                ),
               ],
             ),
           ),
@@ -450,6 +461,10 @@ extension Cashier on AppState {
   }
 
   Future<void> addItem(Json p) async {
+    if (p['category'] == 'Delivery fee') {
+      await editCheckoutDelivery();
+      return;
+    }
     int price = p['price'];
     if (price == 0) {
       final result = await form('Set service price', [
@@ -809,6 +824,17 @@ extension Cashier on AppState {
                   },
                 ),
         ),
+        if (draftDelivery != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: TextButton.icon(
+              onPressed: busy ? null : editCheckoutDelivery,
+              icon: const Icon(Icons.local_shipping_outlined, size: 18),
+              label: Text(
+                'Home delivery ${money(deliveryFee)} KWD · ${draftDelivery!['customerPhone']}',
+              ),
+            ),
+          ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: const BoxDecoration(
@@ -1273,7 +1299,14 @@ extension Cashier on AppState {
             }
           : null;
       discount = o['discount'];
-      extra = o['extra'];
+      extra =
+          (o['extra'] as num).toInt() -
+          ((o['delivery_fee'] as num?)?.toInt() ?? 0);
+      draftDelivery =
+          o['delivery_details'] is Map &&
+              (o['delivery_details'] as Map).isNotEmpty
+          ? Json.from(o['delivery_details'])
+          : null;
       notes = o['notes'];
       staff = o['staff'];
       aggregator = o['aggregator'];
@@ -1317,6 +1350,39 @@ extension Cashier on AppState {
                           const SizedBox(height: 20),
                           TextButton.icon(
                             onPressed: () async {
+                              if (rows.isNotEmpty &&
+                                  !await confirm(
+                                    'Change delivery?',
+                                    'Draft payment entries will be cleared so the new invoice total can be checked.',
+                                  )) {
+                                return;
+                              }
+                              final previous = draftDelivery;
+                              await editCheckoutDelivery();
+                              if (ctx.mounted &&
+                                  !identical(previous, draftDelivery)) {
+                                set(() {
+                                  rows.clear();
+                                  amount = money(total);
+                                });
+                              }
+                            },
+                            icon: const Icon(
+                              Icons.local_shipping_outlined,
+                              size: 17,
+                            ),
+                            label: Text(
+                              draftDelivery == null
+                                  ? 'Add home delivery'
+                                  : 'Edit home delivery · ${money(deliveryFee)} KWD',
+                            ),
+                          ),
+                          if (draftDelivery != null)
+                            Text(
+                              '${draftDelivery!['customerPhone']}\n${draftDelivery!['address']}\nSaved with this invoice. Reception approves dispatch after checking the work.',
+                            ),
+                          TextButton.icon(
+                            onPressed: () async {
                               final id = await chooseTailor(
                                 branch!['id'],
                                 draftTailorId,
@@ -1345,7 +1411,7 @@ extension Cashier on AppState {
                           ),
                           const SizedBox(height: 16),
                           TextFormField(
-                            key: ValueKey('payment-$paid'),
+                            key: ValueKey('payment-$paid-$total'),
                             initialValue: amount,
                             decoration: const InputDecoration(
                               labelText: 'Amount received (KWD)',
@@ -1419,8 +1485,10 @@ extension Cashier on AppState {
                   ),
                   Padding(
                     padding: const EdgeInsets.all(20),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx),
@@ -1486,6 +1554,7 @@ extension Cashier on AppState {
         'coupon': coupon,
         'discount': discount,
         'extra': extra,
+        if (draftDelivery != null) 'delivery': draftDelivery,
         'notes': notes,
         'staff': staff,
         'aggregator': aggregator,

@@ -34,6 +34,8 @@ Choosing a service adds it straight to the Item Name list. Click that added serv
 
 ### Printing, assignment and manual WhatsApp
 
+To include home delivery before the first print, choose **Pay & Print → Add home delivery**, enter the delivery area, recipient phone and address, then **Add delivery to invoice**. Its fee is part of the same invoice and prints with the services. A delivery draft stays local until Reception has checked the work and approves **Sales List → View sale → Customer home delivery → Send delivery request**. Admin must first configure the inventory connection and branch mapping. Delivery can still be added later using a linked delivery sub-invoice.
+
 For service-level assignments, mandatory reception checks, backjob credit rules, linked refunds/cancellations/delivery charges, and the phone dashboard, see [Service workflows](SERVICE-WORKFLOWS.md). Admin grants refund and cancellation permissions in each staff account; other accounts do not receive these grants by default.
 
 Reception can select a branch tailor during payment, or choose Assign later. The invoice/receipt screen also offers Assign tailor before printing. Assignment and reassignment are available later from the branch dashboard, Sales List and Tracking page. Only active tailors who belong to that invoice's branch can be selected. Reassigning work that has already started requires a reason and keeps the work history.

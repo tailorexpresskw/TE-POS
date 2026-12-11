@@ -4,6 +4,18 @@ The POS connects to Storage Manage Method's existing Deliveries section. This is
 
 ## Reception workflow
 
+### Include delivery on the first invoice
+
+In POS, use the truck button (**Home delivery: add address and phone**), select a Delivery fee catalogue item, or choose **Pay & Print → Add home delivery**. Select the inventory delivery area, enter the recipient name, phone and full address, and optionally enter delivery date, Kuwait ready time and dispatch instructions. **Add delivery to invoice** includes the area's quoted fee with the services on the first invoice. It is shown separately as Home delivery in the receipt and compact WhatsApp PDF. It is billed once and excluded from tailor work credit and service discounts. Remove it with **Edit home delivery → Remove delivery from invoice** before saving. Changing delivery during payment clears only the unsaved payment entries so Reception can review the new total.
+
+Saving the first sale atomically saves its delivery details and a local draft linked to that same invoice. No extra delivery sub-invoice is required in this path. Held orders and quotations preserve the details and fee but create no dispatch record until converted to a sale. Restoring a held order does not add the fee twice. Invalid contact details, an unmapped branch, an unavailable inventory connection or a changed area price must be resolved before the invoice is saved with delivery.
+
+The included fee is an invoice extra charge: a full refund includes it, while a selected-service refund covers only those services. Use a separate linked delivery sub-invoice when its fee needs its own independent refund document.
+
+To approve dispatch, open **Sales List → View sale → Customer home delivery**. Review the address and phone, finish **Service tracking / reception check** for all active services, then choose **Send delivery request** as Reception or Admin. Preparing or printing the first invoice alone never approves dispatch. The request enters inventory **Deliveries** as Ready with the first invoice's number and fixed source branch. Inventory office/dispatch alerts follow its existing notification rules; drivers receive their existing alert after dispatch assigns the delivery to them. This change does not automatically assign an arbitrary driver or add background push support to inventory.
+
+### Add delivery after the original invoice
+
 Create a linked **delivery sub-invoice** from the original invoice using **Add delivery / extra charge**, with Charge type set to **Delivery**. The printed document is labeled Delivery invoice. On that sub-invoice, choose **Send delivery request**. Enter the delivery area, full address, customer phone and name; optionally enter date, Kuwait ready time and a dispatch note. The branch is fixed to the original invoice. The request sent to inventory carries the delivery sub-invoice number.
 
 **Save delivery draft** keeps the details only in POS. It does not create a New request in inventory, notify drivers or enter the inventory queue. Staff can prepare drafts while tailoring is in progress. Once Reception has checked every active service, Reception or Admin can click **Send delivery request**. That button records delivery approval and queues the request automatically as **Ready**, so dispatch/driver visibility follows the inventory app's existing permissions. Managers, Supervisors and Tailors cannot substitute for Reception's delivery approval.

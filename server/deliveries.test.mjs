@@ -74,6 +74,62 @@ test('Reception sends a draft linked to its delivery sub-invoice; inventory sees
   }finally{await f.close();}
 });
 
+test('Reception includes home delivery in the first invoice atomically and approves dispatch later',async()=>{
+  const f=await fixture();try{
+    const {call,app,storage}=f;
+    const options=await call('delivery-options?branch=zahra','reception');assert.equal(options.inventoryBranchId,'B008');
+    await call('delivery-options?branch=avenues','reception',undefined,403);
+    await call('delivery-options?branch=zahra','tailor',undefined,403);
+    const delivery={fee:2000,areaName:'Test Area',customerName:'Delivery Customer',customerPhone:'55559999',address:'Block 5, Street 10, House 4',dueDate:'2026-12-20',readyTimeAt:'2026-12-20T11:30:00Z',note:'Call before arriving',fromBranchId:'B003'};
+    const body={id:randomUUID(),branch:'zahra',kind:'sale',tailorId:f.ids.tailor,lines:[{id:'1001',price:2000,qty:1,note:'Private garment instruction'}],delivery,payments:[{amount:4000,method:'Cash'}]};
+    let sale=await call('orders','reception',body);assert.equal(sale.total,4000);assert.equal(sale.extra,2000);assert.equal(sale.delivery_fee,2000);assert.equal(sale.paid,4000);assert.equal(sale.phone,delivery.customerPhone);assert.equal(sale.address,delivery.address);
+    assert.equal(sale.lines.length,1);assert.equal(sale.delivery_details.fromBranchId,'B008');
+    let row=(await call('orders/'+sale.id+'/delivery','reception')).delivery;
+    assert.equal(row.desired_status,'draft');assert.equal(row.delivery_invoice_id,sale.id);assert.equal(row.payload.invoiceNo,sale.bill);assert.equal(row.payload.customerChargeFils,2000);
+    assert.ok(!JSON.stringify(row.payload).includes('Private garment instruction'));
+    await app.deliveries.flush();assert.equal(storage.data().deliveries.length,0);
+    await call('orders/'+sale.id+'/delivery','reception',{action:'send',revision:row.revision},409);
+    const duplicate=await call('orders','reception',body);assert.equal(duplicate.id,sale.id);
+    assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM payments WHERE order_id=?').get(sale.id).n,1);
+    assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM customer_deliveries WHERE order_id=?').get(sale.id).n,1);
+    assert.equal((await call('orders/'+sale.id,'reception')).related.length,0);
+    assert.equal((await call('orders/'+sale.id+'/delivery-options','reception')).deliveryInvoices[0].id,sale.id);
+    await f.approve(sale);
+    assert.equal(app.storage.sqlite.prepare('SELECT SUM(amount) n FROM work_credits WHERE order_id=?').get(sale.id).n,2000);
+    row=(await call('orders/'+sale.id+'/delivery','reception')).delivery;
+    await call('orders/'+sale.id+'/delivery','supervisor',{action:'send',revision:row.revision},403);
+    await call('orders/'+sale.id+'/delivery','reception',{action:'send',revision:row.revision});
+    await app.deliveries.flush();assert.equal(storage.data().deliveries.length,1);
+    const remote=storage.data().deliveries[0];assert.equal(remote.status,'ready');assert.equal(remote.fromBranchId,'B008');assert.equal(remote.invoiceNo,sale.bill);assert.equal(remote.customerPhone,delivery.customerPhone);assert.equal(remote.address,delivery.address);
+    sale=(await call('orders/'+sale.id)).order;
+    const refund=await call('orders/'+sale.id,'admin',{action:'refund',id:randomUUID(),version:sale.version,full:true,reason:'Test full refund',method:'Cash',cashRefund:4000});
+    assert.equal(refund.adjustment.total,4000);f.forceDue();await app.deliveries.flush();assert.equal(storage.data().deliveries[0].status,'cancelled');
+  }finally{await f.close();}
+});
+
+test('checkout delivery validates quote and contact details before saving, and survives held conversion once',async()=>{
+  const f=await fixture();try{
+    const {call,app,storage}=f;
+    const delivery={fee:2000,areaName:'Test Area',customerName:'Test',customerPhone:'55551234',address:'Test address'};
+    const base={branch:'zahra',kind:'sale',lines:[{id:'1001',price:2000,qty:1}],payments:[]};
+    for(const [change,status]of [[{fee:1},409],[{address:''},400],[{customerPhone:'bad'},400],[{dueDate:'2026-02-31'},400],[{areaName:'Missing'},400]]){
+      const id=randomUUID();await call('orders','reception',{...base,id,delivery:{...delivery,...change}},status);assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM orders WHERE id=?').get(id).n,0);
+    }
+    const held=await call('orders','reception',{...base,id:randomUUID(),kind:'held',delivery});
+    assert.equal(held.delivery_fee,2000);assert.equal(held.delivery_details.address,delivery.address);
+    assert.equal((await call('orders/'+held.id+'/delivery','reception')).delivery,null);
+    const sale=await call('orders','reception',{...base,id:randomUUID(),delivery,sourceId:held.id,sourceVersion:held.version});
+    assert.equal(sale.total,4000);assert.equal(sale.extra,2000);
+    assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM customer_deliveries').get().n,1);
+    await app.deliveries.flush();assert.equal(storage.data().deliveries.length,0);
+    // A free delivery is intentional, not a missing fee; it still needs approval.
+    storage.mutate(data=>{data.deliveryAreas[0].charge='0.000';});
+    const free=await call('orders','reception',{...base,id:randomUUID(),delivery:{...delivery,fee:0}});
+    assert.equal(free.total,2000);assert.equal(free.delivery_fee,0);
+    assert.equal((await call('orders/'+free.id+'/delivery-options','reception')).deliveryInvoices[0].id,free.id);
+  }finally{await f.close();}
+});
+
 test('local drafts never create inventory records, including cancellation or delivery-invoice reversal',async()=>{
   const f=await fixture();try{
     const order=await f.sale();let row=await f.request(order);await f.app.deliveries.flush();assert.equal(f.storage.data().deliveries.length,0);

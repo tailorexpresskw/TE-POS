@@ -113,13 +113,14 @@ class AppState extends State<PosApp> {
   GlobalKey<ScaffoldMessengerState> get messenger => posMessenger;
   Json? boot, branch;
   List<Json> orders = [], payments = [], expenses = [], cart = [], docs = [];
-  Json? customer, restored;
+  Json? customer, restored, draftDelivery;
   int jobOffset = 0, jobMatched = 0;
   List<Json> jobs = [];
   Json jobSummary = {}, adminSummary = {};
   List<Json> notificationItems = [];
   int unreadNotifications = 0;
   bool notificationDialogOpen = false;
+  bool checkoutDeliveryOpen = false;
   Timer? notificationTimer;
   Timer? shiftEndTimer, shiftWarningTimer;
   Timer? deliveryPollTimer;
@@ -190,7 +191,8 @@ class AppState extends State<PosApp> {
     return discount;
   }
 
-  int get total => subtotal - actualDiscount + extra;
+  int get deliveryFee => (draftDelivery?['fee'] as num?)?.toInt() ?? 0;
+  int get total => subtotal - actualDiscount + extra + deliveryFee;
   String get branchName => branch?['name'] ?? 'Select location';
   List<Json> get sales => orders.where((o) => o['kind'] == 'sale').toList();
   List<Json> get activeSales => sales
@@ -488,6 +490,7 @@ class AppState extends State<PosApp> {
     cart = [];
     docs = [];
     customer = null;
+    draftDelivery = null;
     restored = null;
     coupon = null;
     notes = '';

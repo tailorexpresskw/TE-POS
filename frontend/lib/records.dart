@@ -880,11 +880,24 @@ extension Records on AppState {
               ),
               const Divider(height: 25),
               Text(
-                'Discount: ${money(o['discount'])}  ·  Extra: ${money(o['extra'])}',
+                'Discount: ${money(o['discount'])}  ·  Extra: ${money((o['extra'] ?? 0) - (o['delivery_fee'] ?? 0))}',
                 style: const TextStyle(color: muted),
               ),
               const SizedBox(height: 12),
               moneyText(o['total'], size: 25),
+              if (o['delivery_details'] is Map &&
+                  (o['delivery_details'] as Map).isNotEmpty) ...[
+                Text(
+                  'Home delivery included: ${money(o['delivery_fee'] ?? 0)} KWD',
+                ),
+                Text(
+                  'Delivery phone: ${o['phone']}\nDelivery address: ${o['address']}',
+                ),
+                const Text(
+                  'Approve dispatch in Customer home delivery after Reception checks the work.',
+                  style: TextStyle(color: muted, fontSize: 12),
+                ),
+              ],
               if ((o['refunded_total'] ?? 0) > 0)
                 Text(
                   'Credited: ${money(o['refunded_total'])} · Current amount: ${money(invoiceNet(o))} KWD',

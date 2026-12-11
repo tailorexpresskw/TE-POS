@@ -264,6 +264,11 @@ extension InventoryDeliveries on AppState {
                       !['Voided', 'Refunded'].contains(d['status']),
                 )
                 .toList();
+            if (order['delivery_details'] is Map &&
+                (order['delivery_details'] as Map).isNotEmpty &&
+                eligible) {
+              charges.insert(0, order);
+            }
             Future<void> action(String action) async {
               if (saving || delivery == null) return;
               if (action == 'cancel' &&
@@ -419,7 +424,7 @@ extension InventoryDeliveries on AppState {
                                 ),
                               const Divider(height: 26),
                               Text(
-                                'Delivery sub-invoice: ${payload['invoiceNo']}',
+                                'Invoice with delivery: ${payload['invoiceNo']}',
                               ),
                               Text(
                                 '${payload['customerName']} · ${payload['customerPhone']}',
@@ -438,7 +443,7 @@ extension InventoryDeliveries on AppState {
                               ),
                               if (payload['customerChargeFils'] != null)
                                 Text(
-                                  'Delivery invoice amount: ${money(payload['customerChargeFils'])} KWD',
+                                  'Billed delivery fee: ${money(payload['customerChargeFils'])} KWD',
                                 ),
                               if (delivery['driver_name'] != '')
                                 Text('Driver: ${delivery['driver_name']}'),
@@ -511,8 +516,11 @@ extension InventoryDeliveries on AppState {
                                       'id': delivery['delivery_invoice_id'],
                                     });
                                   },
-                                  child: const Text(
-                                    'View delivery sub-invoice',
+                                  child: Text(
+                                    delivery['delivery_invoice_id'] ==
+                                            order['id']
+                                        ? 'View invoice with delivery'
+                                        : 'View delivery sub-invoice',
                                   ),
                                 ),
                             ],
@@ -566,14 +574,51 @@ extension InventoryDeliveries on AppState {
     }
   }
 
-  Future<bool> editDelivery(Json order, {Json? existing}) async {
+  Future<void> editCheckoutDelivery() async {
+    if (branch == null || checkoutDeliveryOpen) return;
+    checkoutDeliveryOpen = true;
+    try {
+      await editDelivery(
+        {
+          'branch': branch!['id'],
+          'customer_name': customer?['name'] ?? '',
+          'phone': customer?['phone'] ?? '',
+          'address': customer?['address'] ?? '',
+          'due_date': dueDate,
+        },
+        checkout: true,
+        existing: draftDelivery == null ? null : {'payload': draftDelivery},
+      );
+    } catch (e) {
+      if (!handleShiftError(e) &&
+          !(e is ApiException && e.code == 'STALE_SESSION')) {
+        notice(e, error: true);
+      }
+    } finally {
+      checkoutDeliveryOpen = false;
+    }
+  }
+
+  Future<bool> editDelivery(
+    Json order, {
+    Json? existing,
+    bool checkout = false,
+  }) async {
     final settings = Json.from(
-      await Api.get('orders/${order['id']}/delivery-options'),
+      await Api.get(
+        checkout
+            ? 'delivery-options?branch=${Uri.encodeQueryComponent(order['branch'])}'
+            : 'orders/${order['id']}/delivery-options',
+      ),
     );
-    if (!mounted || !authenticated) return false;
+    if (!mounted ||
+        !authenticated ||
+        (checkout && order['branch'] != branch?['id'])) {
+      return false;
+    }
     final areas = AppState.maps(settings['areas']),
         charges = AppState.maps(settings['deliveryInvoices']);
-    if (areas.isEmpty || charges.isEmpty) {
+    if (areas.isEmpty || (!checkout && charges.isEmpty)) {
       notice(
         areas.isEmpty
             ? 'Inventory has no active delivery areas.'
@@ -592,6 +637,8 @@ extension InventoryDeliveries on AppState {
         order['selectedDeliveryInvoiceId'] ?? existing?['delivery_invoice_id'];
     var chargeId = charges.any((c) => c['id'] == preferred)
         ? preferred as String
+        : charges.isEmpty
+        ? ''
         : charges.first['id'] as String;
     final name = TextEditingController(
           text: payload['customerName'] ?? order['customer_name'],
@@ -629,6 +676,37 @@ extension InventoryDeliveries on AppState {
                 error = null;
               });
               try {
+                if (checkout) {
+                  if (!authenticated || branch?['id'] != order['branch']) {
+                    throw Exception(
+                      'Sign in and select the original invoice branch again.',
+                    );
+                  }
+                  final selectedArea = areas.firstWhere(
+                    (a) => a['name'] == area,
+                  );
+                  update(
+                    () => draftDelivery = {
+                      'areaName': area,
+                      'fee': selectedArea['chargeFils'],
+                      'customerName': name.text.trim(),
+                      'customerPhone': phone.text.trim(),
+                      'address': address.text.trim(),
+                      'dueDate': date.text.trim(),
+                      'readyTimeAt': time.text.isEmpty
+                          ? ''
+                          : DateTime.parse(
+                              '${date.text}T${time.text}:00+03:00',
+                            ).toUtc().toIso8601String(),
+                      'note': note.text.trim(),
+                    },
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                  notice(
+                    'Delivery fee and address added to this invoice. Dispatch still needs Reception approval.',
+                  );
+                  return;
+                }
                 final result = Json.from(
                   await Api.post('orders/${order['id']}/delivery', {
                     'action': existing == null ? 'create' : 'edit',
@@ -680,7 +758,12 @@ extension InventoryDeliveries on AppState {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    modalHeader('Delivery address and approval', ctx),
+                    modalHeader(
+                      checkout
+                          ? 'Home delivery on this invoice'
+                          : 'Delivery address and approval',
+                      ctx,
+                    ),
                     Flexible(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.all(22),
@@ -696,28 +779,34 @@ extension InventoryDeliveries on AppState {
                                 ),
                               ),
                               const SizedBox(height: 14),
-                              DropdownButtonFormField<String>(
-                                initialValue: chargeId,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Delivery sub-invoice',
-                                ),
-                                items: charges
-                                    .map(
-                                      (c) => DropdownMenuItem(
-                                        value: c['id'] as String,
-                                        child: Text(
-                                          '${c['bill']} · ${money((c['total'] ?? 0) - (c['refunded_total'] ?? 0))} KWD',
-                                          overflow: TextOverflow.ellipsis,
+                              if (!checkout)
+                                DropdownButtonFormField<String>(
+                                  initialValue: chargeId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        'Invoice containing the delivery fee',
+                                  ),
+                                  items: charges
+                                      .map(
+                                        (c) => DropdownMenuItem(
+                                          value: c['id'] as String,
+                                          child: Text(
+                                            '${c['bill']} · ${money((c['total'] ?? 0) - (c['refunded_total'] ?? 0))} KWD',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                         ),
-                                      ),
-                                    )
-                                    .toList(),
-                                onChanged: saving
-                                    ? null
-                                    : (v) => set(() => chargeId = v!),
-                              ),
+                                      )
+                                      .toList(),
+                                  onChanged: saving
+                                      ? null
+                                      : (v) => set(() => chargeId = v!),
+                                ),
                               const SizedBox(height: 12),
+                              if (checkout)
+                                const Text(
+                                  'The selected area fee is included with the services on the first invoice. Nothing is sent to inventory before Reception approves dispatch.',
+                                ),
                               DropdownButtonFormField<String>(
                                 initialValue: area,
                                 isExpanded: true,
@@ -821,7 +910,9 @@ extension InventoryDeliveries on AppState {
                               ),
                               const SizedBox(height: 12),
                               Text(
-                                settings['canMarkReady'] == true
+                                checkout
+                                    ? 'Save the invoice to keep this delivery draft. Reception sends it after checking the work.'
+                                    : settings['canMarkReady'] == true
                                     ? 'Reception can approve and send this request now.'
                                     : 'Save the draft now. Reception must check the finished work before sending.',
                               ),
@@ -854,20 +945,35 @@ extension InventoryDeliveries on AppState {
                           ),
                           OutlinedButton(
                             onPressed: saving ? null : () => save(false),
-                            child: const Text('Save delivery draft'),
-                          ),
-                          FilledButton.icon(
-                            onPressed:
-                                saving ||
-                                    !canReviewWork ||
-                                    settings['canMarkReady'] != true
-                                ? null
-                                : () => save(true),
-                            icon: const Icon(Icons.send_outlined, size: 17),
-                            label: Text(
-                              saving ? 'Saving…' : 'Send delivery request',
+                            child: Text(
+                              checkout
+                                  ? 'Add delivery to invoice'
+                                  : 'Save delivery draft',
                             ),
                           ),
+                          if (checkout && draftDelivery != null)
+                            TextButton(
+                              onPressed: saving
+                                  ? null
+                                  : () {
+                                      update(() => draftDelivery = null);
+                                      Navigator.pop(ctx, true);
+                                    },
+                              child: const Text('Remove delivery from invoice'),
+                            ),
+                          if (!checkout)
+                            FilledButton.icon(
+                              onPressed:
+                                  saving ||
+                                      !canReviewWork ||
+                                      settings['canMarkReady'] != true
+                                  ? null
+                                  : () => save(true),
+                              icon: const Icon(Icons.send_outlined, size: 17),
+                              label: Text(
+                                saving ? 'Saving…' : 'Send delivery request',
+                              ),
+                            ),
                         ],
                       ),
                     ),

@@ -8,7 +8,10 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
   const get=id=>sqlite.prepare('SELECT * FROM customer_deliveries WHERE order_id=?').get(id);
   const invoice=id=>sqlite.prepare('SELECT * FROM orders WHERE id=?').get(id);
   function root(sale){if(sale.document_type==='charge'){check(sale.charge_kind==='delivery'&&sale.parent_order_id,'Choose a delivery sub-invoice.');const parent=invoice(sale.parent_order_id);check(parent&&parent.branch===sale.branch,'Delivery invoice parent is invalid.');return parent;}return sale;}
-  function deliveryInvoice(sale,id){const child=invoice(id);check(child&&child.parent_order_id===sale.id&&child.branch===sale.branch&&child.document_type==='charge'&&child.charge_kind==='delivery'&&!['Voided','Refunded'].includes(child.status)&&child.total>child.refunded_total,'Select an active delivery sub-invoice for this order.',409);return child;}
+  function deliveryInvoice(sale,id){
+    if(id===sale.id&&sale.delivery_details&&sale.delivery_details!=='{}'){check(!['Voided','Refunded'].includes(sale.status),'This delivery invoice is no longer active.',409);return sale;}
+    const child=invoice(id);check(child&&child.parent_order_id===sale.id&&child.branch===sale.branch&&child.document_type==='charge'&&child.charge_kind==='delivery'&&!['Voided','Refunded'].includes(child.status)&&child.total>child.refunded_total,'Select an active delivery invoice for this order.',409);return child;
+  }
   const mapping=branch=>sqlite.prepare('SELECT inventory_branch_id FROM inventory_branch_mappings WHERE branch=?').get(branch)?.inventory_branch_id;
   const unpack=row=>row?{...row,payload:JSON.parse(row.payload)}:null;
   function approved(sale){return sale.job_status==='Completed'&&Boolean(sqlite.prepare("SELECT id FROM work_items WHERE order_id=? AND status='Completed' LIMIT 1").get(sale.id))&&!sqlite.prepare("SELECT id FROM work_items WHERE order_id=? AND status NOT IN ('Completed','Cancelled') LIMIT 1").get(sale.id);}
@@ -39,11 +42,30 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
     }catch(error){sqlite.exec('ROLLBACK');throw error;}
     return {ok:true};
   }
-  async function options(sale){
-    sale=root(sale);
-    const branchId=mapping(sale.branch);check(branchId,'Admin must map this branch to inventory before requesting delivery.',409);
+  async function checkoutOptions(branch){
+    const branchId=mapping(branch);check(branchId,'Admin must map this branch to inventory before requesting delivery.',409);
     const metadata=await catalogue();check(metadata.branches.some(b=>b.id===branchId),'The mapped inventory branch no longer exists.',409);
-    return {configured,inventoryBranchId:branchId,areas:metadata.areas.filter(a=>a.name&&Number.isSafeInteger(a.chargeFils)&&a.chargeFils>=0),canMarkReady:approved(sale),delivery:unpack(get(sale.id)),deliveryInvoices:sqlite.prepare("SELECT id,bill,total,refunded_total,paid,status FROM orders WHERE parent_order_id=? AND document_type='charge' AND charge_kind='delivery' AND status NOT IN ('Voided','Refunded') AND total>refunded_total ORDER BY created_at").all(sale.id)};
+    return {configured,inventoryBranchId:branchId,areas:metadata.areas.filter(a=>a.name&&Number.isSafeInteger(a.chargeFils)&&a.chargeFils>=0)};
+  }
+  function contact(input){
+    const customerName=text(input.customerName,100),customerPhone=text(input.customerPhone,30),address=text(input.address,1500),dueDate=text(input.dueDate??'',10),readyTimeAt=text(input.readyTimeAt??'',40);
+    check(customerName&&/^[+\d\s()-]{5,30}$/.test(customerPhone)&&address,'Enter the customer name, phone and full address.');
+    check(!dueDate||/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&Number.isFinite(Date.parse(dueDate))&&new Date(dueDate).toISOString().slice(0,10)===dueDate,'Use a valid delivery date.');
+    check(!readyTimeAt||(dueDate&&Number.isFinite(Date.parse(readyTimeAt))),'Use a valid ready time and delivery date.');
+    return {customerName,customerPhone,address,dueDate,readyTimeAt,note:text(input.note??'',1000)};
+  }
+  async function checkout(actor,branch,input){
+    check(['admin','manager','supervisor','reception','cashier'].includes(actor.role),'Office staff access required.',403);
+    check(input&&typeof input==='object'&&!Array.isArray(input),'Enter valid delivery details.');
+    const settings=await checkoutOptions(branch),area=settings.areas.find(a=>a.name===text(input.areaName,150));check(area,'Select an active delivery area.');
+    const fee=integer(input.fee,'Delivery fee');check(fee===area.chargeFils,'The delivery price changed. Reopen Home delivery and review the current fee.',409);
+    return {fee,payload:{...contact(input),areaName:area.name,chargeFils:area.chargeFils,fromBranchId:settings.inventoryBranchId,sourceBranchId:branch}};
+  }
+  async function options(sale){
+    sale=root(sale);const settings=await checkoutOptions(sale.branch);
+    const children=sqlite.prepare("SELECT id,bill,total,refunded_total,paid,status FROM orders WHERE parent_order_id=? AND document_type='charge' AND charge_kind='delivery' AND status NOT IN ('Voided','Refunded') AND total>refunded_total ORDER BY created_at").all(sale.id);
+    if(sale.delivery_details&&sale.delivery_details!=='{}'&&!['Voided','Refunded'].includes(sale.status))children.unshift({id:sale.id,bill:sale.bill,total:sale.delivery_fee,refunded_total:0,paid:0,status:sale.status,inline:true});
+    return {...settings,canMarkReady:approved(sale),delivery:unpack(get(sale.id)),deliveryInvoices:children};
   }
   function notify(row,sale,message,type='delivery'){
     const event=createHash('sha256').update(row.id+'|'+message).digest('hex'),now=stamp();
@@ -68,7 +90,7 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
       check(customerName&&/^[+\d\s()-]{5,30}$/.test(customerPhone)&&address,'Enter the customer name, phone and full address.');
       check(!dueDate||/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&Number.isFinite(Date.parse(dueDate)),'Use a valid delivery date.');
       check(!readyTimeAt||Number.isFinite(Date.parse(readyTimeAt)),'Use a valid ready time.');
-      const payload={sourceOrderId:sale.id,sourceBranchId:sale.branch,fromBranchId:row?JSON.parse(row.payload).fromBranchId:settings.inventoryBranchId,invoiceNo:child.bill,deliveryInvoiceId:child.id,customerChargeFils:child.total-child.refunded_total,areaName:area.name,chargeFils:area.chargeFils,customerName,customerPhone,address,dueDate,readyTimeAt,note:text(body.note??'',1000)};
+      const payload={sourceOrderId:sale.id,sourceBranchId:sale.branch,fromBranchId:row?JSON.parse(row.payload).fromBranchId:settings.inventoryBranchId,invoiceNo:child.bill,deliveryInvoiceId:child.id,customerChargeFils:child.id===sale.id?sale.delivery_fee:child.total-child.refunded_total,areaName:area.name,chargeFils:area.chargeFils,customerName,customerPhone,address,dueDate,readyTimeAt,note:text(body.note??'',1000)};
       const now=stamp();sqlite.exec('BEGIN IMMEDIATE');try{
         // The remote lookup may have taken time. Recheck financial state/version now.
         const current=invoice(sale.id);check(current.version===sale.version&&!['Voided','Refunded','Closed','Delivered'].includes(current.status),'The invoice changed. Refresh and try again.',409);
@@ -128,5 +150,5 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
   }
   function flush(){if(!configured)return Promise.resolve();if(running)return running;running=(async()=>{const rows=sqlite.prepare("SELECT d.* FROM customer_deliveries d JOIN orders o ON o.id=d.order_id LEFT JOIN orders fee ON fee.id=d.delivery_invoice_id WHERE d.sync_state<>'local' AND (d.desired_status<>'draft' OR d.remote_id<>'' OR o.status IN ('Voided','Refunded') OR fee.status IN ('Voided','Refunded')) AND (d.sync_state<>'synced' OR d.remote_status NOT IN ('delivered','cancelled')) AND d.next_attempt<=? ORDER BY d.next_attempt,d.created_at LIMIT 20").all(stamp());for(const row of rows)await process(row);})().finally(()=>running=null);return running;}
   if(configured&&start){timer=setInterval(()=>flush().catch(()=>{}),5000);timer.unref();}
-  return {configured,config,saveConfig,options,read:sale=>unpack(get(root(sale).id)),write,flush,close:async()=>{clearInterval(timer);if(running)await running;}};
+  return {configured,config,saveConfig,options,checkoutOptions,checkout,read:sale=>unpack(get(root(sale).id)),write,flush,close:async()=>{clearInterval(timer);if(running)await running;}};
 }
