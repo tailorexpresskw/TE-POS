@@ -254,6 +254,34 @@ extension InventoryDeliveries on AppState {
                 tasks.every(
                   (t) => ['Completed', 'Cancelled'].contains(t['status']),
                 );
+            final activeTasks = tasks
+                .where((t) => t['status'] != 'Cancelled')
+                .toList();
+            final awaitingCheck = activeTasks
+                .where((t) => t['status'] == 'Awaiting Review')
+                .length;
+            final unfinished = activeTasks
+                .where(
+                  (t) =>
+                      !['Completed', 'Awaiting Review'].contains(t['status']),
+                )
+                .length;
+            final unassigned = activeTasks
+                .where(
+                  (t) =>
+                      t['status'] != 'Completed' &&
+                      (t['tailor_id'] ?? '').toString().isEmpty,
+                )
+                .length;
+            final workBlocker = activeTasks.isEmpty
+                ? 'Open service tracking to review this invoice before approving delivery.'
+                : unassigned > 0
+                ? '${unassigned == 1 ? '1 service needs' : '$unassigned services need'} a tailor assignment. Complete the work and submit it for checking.'
+                : unfinished > 0
+                ? '${unfinished == 1 ? '1 service is' : '$unfinished services are'} not finished. Submit finished work for checking before approving delivery.'
+                : awaitingCheck > 0
+                ? '${awaitingCheck == 1 ? '1 service is' : '$awaitingCheck services are'} awaiting a Reception/Admin check. Open the work check below.'
+                : 'Open service tracking and refresh the completed-work check.';
             final draft =
                 delivery != null && (delivery['approved_at'] ?? '') == '';
             final charges = AppState.maps(detail['related'])
@@ -393,7 +421,9 @@ extension InventoryDeliveries on AppState {
                                 terminal
                                     ? 'Dispatch: ${remote.toString().replaceAll('_', ' ')}'
                                     : draft
-                                    ? 'Awaiting delivery approval'
+                                    ? checked
+                                          ? 'Awaiting delivery approval'
+                                          : 'Waiting for finished-work check'
                                     : remote == 'ready'
                                     ? 'Ready in inventory'
                                     : 'Sending approved delivery',
@@ -458,8 +488,24 @@ extension InventoryDeliveries on AppState {
                                 Text(
                                   checked
                                       ? 'Work has been checked. Reception, Admin or Supervisor can approve and send delivery now.'
-                                      : 'Reception must check the finished work before sending delivery.',
+                                      : workBlocker,
                                 ),
+                                if (!checked)
+                                  OutlinedButton.icon(
+                                    onPressed: saving
+                                        ? null
+                                        : () async {
+                                            Navigator.pop(ctx);
+                                            await jobDetail(order);
+                                          },
+                                    icon: const Icon(
+                                      Icons.fact_check_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Open service tracking / work check',
+                                    ),
+                                  ),
                                 if (!canApproveDelivery)
                                   const Text(
                                     'Only Reception, Admin or Supervisor can approve and send this draft.',
