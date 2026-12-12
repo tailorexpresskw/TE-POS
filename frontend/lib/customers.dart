@@ -24,6 +24,7 @@ extension Customers on AppState {
           Field(
             'phone',
             'Phone number',
+            keyboardType: TextInputType.phone,
             initial: existing?['phone'] ?? (phoneQuery ? query : ''),
           ),
           Field(

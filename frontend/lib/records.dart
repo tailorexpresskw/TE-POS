@@ -403,11 +403,9 @@ extension Records on AppState {
                   children: [
                     SizedBox(
                       width: 280,
-                      child: TextField(
-                        decoration: const InputDecoration(
-                          hintText: 'Search sales',
-                          prefixIcon: Icon(Icons.search, size: 17),
-                        ),
+                      child: SearchInput(
+                        value: saleSearch,
+                        hint: 'Search sales',
                         onChanged: (v) => update(() => saleSearch = v),
                       ),
                     ),

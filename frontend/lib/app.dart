@@ -18,6 +18,7 @@ part 'notifications.dart';
 part 'operations.dart';
 part 'shifts.dart';
 part 'deliveries.dart';
+part 'input_controls.dart';
 
 const mint = Color(0xffabdabb),
     green = Color(0xff22bf74),
@@ -96,7 +97,8 @@ class PosApp extends StatefulWidget {
 class Field {
   final String key, label, initial;
   final List<String>? options;
-  final bool number, required, multiline, secret;
+  final bool number, required, multiline, secret, date;
+  final TextInputType? keyboardType;
   const Field(
     this.key,
     this.label, {
@@ -106,6 +108,8 @@ class Field {
     this.required = false,
     this.multiline = false,
     this.secret = false,
+    this.date = false,
+    this.keyboardType,
   });
 }
 
@@ -595,19 +599,84 @@ class AppState extends State<PosApp> {
                                 : TextFormField(
                                     controller: controllers[f.key],
                                     obscureText: f.secret,
+                                    readOnly: f.date,
+                                    onTap: f.date
+                                        ? () => chooseFormDate(
+                                            ctx,
+                                            controllers[f.key]!,
+                                          )
+                                        : f.number
+                                        ? () => controllers[f.key]!.selection =
+                                              TextSelection(
+                                                baseOffset: 0,
+                                                extentOffset:
+                                                    controllers[f.key]!
+                                                        .text
+                                                        .length,
+                                              )
+                                        : null,
                                     decoration: InputDecoration(
                                       labelText: f.label,
+                                      suffixIcon: f.date
+                                          ? Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                IconButton(
+                                                  tooltip: 'Choose date',
+                                                  onPressed: () =>
+                                                      chooseFormDate(
+                                                        ctx,
+                                                        controllers[f.key]!,
+                                                      ),
+                                                  icon: const Icon(
+                                                    Icons
+                                                        .calendar_month_outlined,
+                                                  ),
+                                                ),
+                                                if (!f.required)
+                                                  IconButton(
+                                                    tooltip: 'Clear date',
+                                                    onPressed: () =>
+                                                        controllers[f.key]!
+                                                            .clear(),
+                                                    icon: const Icon(
+                                                      Icons.clear,
+                                                    ),
+                                                  ),
+                                              ],
+                                            )
+                                          : null,
                                     ),
                                     maxLines: f.multiline ? 5 : 1,
-                                    keyboardType: f.number
-                                        ? const TextInputType.numberWithOptions(
-                                            decimal: true,
-                                          )
-                                        : TextInputType.text,
-                                    validator: (v) =>
-                                        f.required && (v ?? '').trim().isEmpty
-                                        ? 'Required'
-                                        : null,
+                                    textInputAction: f.multiline
+                                        ? TextInputAction.newline
+                                        : f == fields.last
+                                        ? TextInputAction.done
+                                        : TextInputAction.next,
+                                    keyboardType:
+                                        f.keyboardType ??
+                                        (f.number
+                                            ? const TextInputType.numberWithOptions(
+                                                decimal: true,
+                                              )
+                                            : f.multiline
+                                            ? TextInputType.multiline
+                                            : TextInputType.text),
+                                    validator: (v) {
+                                      if (f.required &&
+                                          (v ?? '').trim().isEmpty) {
+                                        return 'Required';
+                                      }
+                                      if (f.date &&
+                                          (v ?? '').isNotEmpty &&
+                                          (DateTime.tryParse(v!)
+                                                  ?.toIso8601String()
+                                                  .substring(0, 10) !=
+                                              v)) {
+                                        return 'Select a valid date.';
+                                      }
+                                      return null;
+                                    },
                                   ),
                           ),
                         ),

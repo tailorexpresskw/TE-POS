@@ -32,6 +32,8 @@ Click **Walk-in customer** in the POS to search by name or phone, open a saved p
 
 Choosing a service adds it straight to the Item Name list. Click that added service in the cart to enter or edit its garment notes or measurements, quantity and permitted price. Selecting from the catalogue does not open the notes dialog. The same service with different notes stays on separate invoice lines, and those instructions are included in tailor tracking and the invoice PDFs.
 
+In **Order Notes**, click **Collection date** to choose from a calendar; the clear button removes the optional date. Item, sales and tracking searches have a clear button to restore the list. Customer phone fields use a phone keypad on supported devices. In shared entry dialogs, tapping a numeric value selects it for replacement, and the keyboard's Next/Done buttons move through fields without saving the form. Multiline notes keep their line breaks; use Save to confirm changes.
+
 ### Printing, assignment and manual WhatsApp
 
 To include home delivery before the first print, choose **Pay & Print → Add home delivery**, enter the delivery area, recipient phone and address, then **Add delivery to invoice**. Its fee is part of the same invoice and prints with the services. A delivery draft stays local until Reception has checked the work and approves **Sales List → View sale → Customer home delivery → Send delivery request**. Admin must first configure the inventory connection and branch mapping. Delivery can still be added later using a linked delivery sub-invoice.

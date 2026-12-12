@@ -293,12 +293,10 @@ extension Cashier on AppState {
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: SearchInput(
                     key: ValueKey('$category-search'),
-                    decoration: const InputDecoration(
-                      hintText: 'Search item',
-                      prefixIcon: Icon(Icons.search, size: 18),
-                    ),
+                    value: search,
+                    hint: 'Search item',
                     onChanged: (v) => update(() => search = v),
                   ),
                 ),
@@ -1083,7 +1081,7 @@ extension Cashier on AppState {
   Future<void> orderNotes() async {
     final result = await form('Order Notes', [
       Field('notes', 'Order notes', initial: notes, multiline: true),
-      Field('due', 'Collection date (YYYY-MM-DD)', initial: dueDate),
+      Field('due', 'Collection date', initial: dueDate, date: true),
     ]);
     if (result != null) {
       final due = result['due'] as String;

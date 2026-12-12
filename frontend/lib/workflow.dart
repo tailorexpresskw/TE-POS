@@ -640,16 +640,9 @@ extension Workflow on AppState {
           ],
         ),
         const SizedBox(height: 16),
-        TextField(
-          decoration: InputDecoration(
-            labelText: 'Find invoice or customer',
-            prefixIcon: Icon(Icons.search, size: 17),
-            suffixIcon: IconButton(
-              tooltip: 'Search',
-              onPressed: searchJobs,
-              icon: const Icon(Icons.arrow_forward, size: 18),
-            ),
-          ),
+        SearchInput(
+          value: jobSearch,
+          label: 'Find invoice or customer',
           onSubmitted: (_) => searchJobs(),
           onChanged: (v) => update(() => jobSearch = v),
         ),
