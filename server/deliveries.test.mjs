@@ -61,9 +61,9 @@ async function inventory(){
   const url='http://127.0.0.1:'+server.address().port;
   return {url,key,server,data:()=>data,mutate:fn=>fn(data),close:()=>new Promise(resolve=>server.close(resolve))};
 }
-async function fixture({fetcher}={}){
+async function fixture({fetcher,homeService}={}){
   const storage=await inventory();
-  const app=await createApp({dataDirectory:path.resolve('outputs','deliveries-'+randomUUID()),production:false,push:false,inventory:{url:storage.url,key:storage.key,start:false,fetcher:fetcher??fetch}});
+  const app=await createApp({dataDirectory:path.resolve('outputs','deliveries-'+randomUUID()),production:false,push:false,homeService,inventory:{url:storage.url,key:storage.key,start:false,fetcher:fetcher??fetch}});
   await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+app.server.address().port,password='Test-'+randomUUID(),cookies={},ids={};
   async function call(route,user='admin',body,status=200){const response=await fetch(base+'/api/'+route,{method:body?'POST':'GET',headers:{...(cookies[user]?{Cookie:cookies[user]}:{}),...(body?{'Content-Type':'application/json',Origin:base}:{})},body:body?JSON.stringify(body):undefined});const result=await response.json();assert.equal(response.status,status,`${user} ${route}: ${JSON.stringify(result)}`);return result;}
@@ -158,6 +158,25 @@ test('Reception includes home delivery in the first invoice atomically and appro
     sale=(await call('orders/'+sale.id)).order;
     const refund=await call('orders/'+sale.id,'admin',{action:'refund',id:randomUUID(),version:sale.version,full:true,reason:'Test full refund',method:'Cash',cashRefund:4000});
     assert.equal(refund.adjustment.total,4000);f.forceDue();await app.deliveries.flush();assert.equal(storage.data().deliveries[0].status,'cancelled');
+  }finally{await f.close();}
+});
+
+test('Booking Home Service and inventory delivery fees coexist without duplicate charges or tailor credit',async()=>{
+  const f=await fixture({homeService:{fetcher:async()=>new Response(JSON.stringify([{areaEn:'Booking only area',price:5,active:true}]))}});
+  try{
+    const sale=await f.call('orders','reception',{id:randomUUID(),branch:'zahra',kind:'sale',tailorId:f.ids.tailor,
+      lines:[{id:'1001',price:2000,qty:1}],coupon:'family',
+      homeService:{areaName:'Booking only area',fee:5000},
+      delivery:{areaName:'Test Area',fee:2000,customerName:'Test',customerPhone:'55551234',address:'Block 1'},
+      payments:[{amount:8600,method:'Cash'}]});
+    assert.equal(sale.total,8600);assert.equal(sale.extra,7000);assert.equal(sale.discount,400);
+    assert.equal(sale.home_service_details.fee,5000);assert.equal(sale.delivery_fee,2000);
+    await f.approve(sale);
+    assert.equal(f.app.storage.sqlite.prepare('SELECT SUM(amount) n FROM work_credits WHERE order_id=?').get(sale.id).n,1600);
+    const row=(await f.call('orders/'+sale.id+'/delivery')).delivery;
+    await f.call('orders/'+sale.id+'/delivery','admin',{action:'send',revision:row.revision});await f.app.deliveries.flush();
+    assert.equal(f.storage.data().deliveries.length,1);assert.equal(f.storage.data().deliveries[0].posChargeFils,2000);
+    assert.equal(f.storage.data().deliveries[0].areaName,'Test Area');
   }finally{await f.close();}
 });
 

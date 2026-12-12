@@ -19,6 +19,7 @@ part 'operations.dart';
 part 'shifts.dart';
 part 'deliveries.dart';
 part 'input_controls.dart';
+part 'home_service.dart';
 
 const mint = Color(0xffabdabb),
     green = Color(0xff22bf74),
@@ -117,7 +118,8 @@ class AppState extends State<PosApp> {
   GlobalKey<ScaffoldMessengerState> get messenger => posMessenger;
   Json? boot, branch;
   List<Json> orders = [], payments = [], expenses = [], cart = [], docs = [];
-  Json? customer, restored, draftDelivery;
+  Json? customer, restored, draftDelivery, draftHomeService;
+  bool homeServiceFeeOpen = false;
   int jobOffset = 0, jobMatched = 0;
   List<Json> jobs = [];
   Json jobSummary = {}, adminSummary = {};
@@ -199,7 +201,11 @@ class AppState extends State<PosApp> {
   }
 
   int get deliveryFee => (draftDelivery?['fee'] as num?)?.toInt() ?? 0;
-  int get total => subtotal - actualDiscount + extra + deliveryFee;
+  int get homeServiceFee => (draftHomeService?['fee'] as num?)?.toInt() ?? 0;
+  int get feeRowCount =>
+      (draftDelivery == null ? 0 : 1) + (draftHomeService == null ? 0 : 1);
+  int get total =>
+      subtotal - actualDiscount + extra + deliveryFee + homeServiceFee;
   String get branchName => branch?['name'] ?? 'Select location';
   List<Json> get sales => orders.where((o) => o['kind'] == 'sale').toList();
   List<Json> get activeSales => sales
@@ -498,6 +504,7 @@ class AppState extends State<PosApp> {
     docs = [];
     customer = null;
     draftDelivery = null;
+    draftHomeService = null;
     restored = null;
     coupon = null;
     notes = '';

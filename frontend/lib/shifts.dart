@@ -120,6 +120,7 @@ extension ShiftControls on AppState {
             'discount': discount,
             'extra': extra,
             'delivery': draftDelivery,
+            'homeService': draftHomeService,
             'draftId': draftId,
             'invoiceKind': invoiceKind,
           }),
@@ -176,6 +177,9 @@ extension ShiftControls on AppState {
     extra = draft['extra'];
     draftDelivery = draft['delivery'] is Map
         ? Json.from(draft['delivery'])
+        : null;
+    draftHomeService = draft['homeService'] is Map
+        ? Json.from(draft['homeService'])
         : null;
     draftId = draft['draftId'];
     invoiceKind = draft['invoiceKind'];

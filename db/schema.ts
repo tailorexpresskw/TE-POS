@@ -29,6 +29,7 @@ export const orders = sqliteTable('orders', {
   chargeKind:text('charge_kind').notNull().default(''),
   deliveryFee:integer('delivery_fee').notNull().default(0),
   deliveryDetails:text('delivery_details').notNull().default('{}'),
+  homeServiceDetails:text('home_service_details').notNull().default('{}'),
 });
 export const workItems = sqliteTable('work_items', {
   id:text('id').primaryKey(),orderId:text('order_id').notNull().references(()=>orders.id),

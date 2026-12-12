@@ -878,11 +878,15 @@ extension Records on AppState {
               ),
               const Divider(height: 25),
               Text(
-                'Discount: ${money(o['discount'])}  ·  Extra: ${money((o['extra'] ?? 0) - (o['delivery_fee'] ?? 0))}',
+                'Discount: ${money(o['discount'])}  ·  Extra: ${money((o['extra'] ?? 0) - (o['delivery_fee'] ?? 0) - invoiceHomeServiceFee(o))}',
                 style: const TextStyle(color: muted),
               ),
               const SizedBox(height: 12),
               moneyText(o['total'], size: 25),
+              if ((o['home_service_details'] as Map?)?.isNotEmpty == true)
+                Text(
+                  'Home Service fee: ${money(invoiceHomeServiceFee(o))} KWD - ${o['home_service_details']['areaName']}',
+                ),
               if (o['delivery_details'] is Map &&
                   (o['delivery_details'] as Map).isNotEmpty) ...[
                 Text(

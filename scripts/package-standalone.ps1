@@ -40,7 +40,7 @@ $package = @{
         start='node --env-file-if-exists=.env --experimental-strip-types server/index.mjs';
         build='node scripts/build-flutter.mjs';
         'setup-admin'='node --env-file-if-exists=.env --experimental-strip-types server/setup-admin.mjs';
-        test='node --experimental-strip-types --test server/server.test.mjs server/workflow.test.mjs server/migration.test.mjs server/notifications.test.mjs server/pwa.test.mjs server/branches.test.mjs server/service-workflows.test.mjs lib/domain.test.mjs lib/shift-rules.test.mjs server/shifts.test.mjs server/import-view.test.mjs server/deliveries.test.mjs'
+        test='node --experimental-strip-types --test server/server.test.mjs server/workflow.test.mjs server/migration.test.mjs server/notifications.test.mjs server/pwa.test.mjs server/branches.test.mjs server/service-workflows.test.mjs lib/domain.test.mjs lib/shift-rules.test.mjs server/shifts.test.mjs server/import-view.test.mjs server/deliveries.test.mjs server/home-service.test.mjs'
     }
 }
 & node (Join-Path $projectRoot 'scripts/copy-runtime-deps.mjs') $stage

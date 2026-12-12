@@ -8,7 +8,8 @@ import type {Database, DocumentStore, Row} from './storage.ts';
 
 type ShiftControls={branch:(member:Row,branch:string,request?:Request)=>void;read:(member:Row,id:string)=>Row;write:(member:Row,id:string,body:Row)=>Row;alerts:(member:Row,url:URL)=>Row;inbox:(member:Row)=>{items:Row[];unread:number};mark:(member:Row,id:string)=>Row};
 type DeliveryControls={configured:boolean;config:(member:Row)=>Promise<Row>;saveConfig:(member:Row,body:Row)=>Promise<Row>;options:(sale:Row)=>Promise<Row>;checkoutOptions:(branch:string)=>Promise<Row>;checkout:(member:Row,branch:string,input:Row)=>Promise<Row>;read:(sale:Row)=>Row|null;write:(member:Row,sale:Row,body:Row)=>Promise<Row>};
-export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; setPassword:(id:string,password:string)=>Promise<void>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls}) {
+type HomeServiceControls={prices:()=>Promise<Row>;quote:(input:Row)=>Promise<Row>};
+export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; setPassword:(id:string,password:string)=>Promise<void>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls;homeService?:HomeServiceControls}) {
 const now=()=>new Date().toISOString();
 const uuid=()=>crypto.randomUUID();
 const db=()=>runtime.database;
@@ -50,13 +51,19 @@ async function catalogue() {
 async function order(member:Row,id:string) {
   const result=await first("SELECT o.*,COALESCE((SELECT group_concat(DISTINCT m2.name) FROM work_items w JOIN members m2 ON m2.id=w.tailor_id WHERE w.order_id=o.id AND w.status<>'Cancelled'),m.name) tailor_name,m.active tailor_active FROM orders o LEFT JOIN members m ON m.id=o.tailor_id WHERE o.id=?",id); check(result,'Sale not found.',404); await branchAccess(member,result.branch,true); return result;
 }
-function decode(row:Row) {return {...row,lines:JSON.parse(row.lines),delivery_details:JSON.parse(row.delivery_details??'{}'),net_total:netTotal(row),due:['refund','cancellation'].includes(row.document_type)?0:Math.max(0,netTotal(row)-row.paid)};}
+function decode(row:Row) {return {...row,lines:JSON.parse(row.lines),delivery_details:JSON.parse(row.delivery_details??'{}'),home_service_details:JSON.parse(row.home_service_details??'{}'),net_total:netTotal(row),due:['refund','cancellation'].includes(row.document_type)?0:Math.max(0,netTotal(row)-row.paid)};}
 function dateRange(url:URL) {
   const from=url.searchParams.get('from')||kuwaitDay(); const to=url.searchParams.get('to')||from;
   check(/^\d{4}-\d{2}-\d{2}$/.test(from)&&/^\d{4}-\d{2}-\d{2}$/.test(to)&&from<=to,'Select a valid date range.');
   return [new Date(from+'T00:00:00+03:00').toISOString(),new Date(to+'T23:59:59.999+03:00').toISOString()];
 }
 async function read(member:Row,path:string[],url:URL):Promise<any> {
+  if(path[0]==='home-service-prices'){
+    check(['admin','manager','supervisor','reception','cashier'].includes(member.role),'Office staff access required.',403);
+    await branchAccess(member,text(url.searchParams.get('branch'),100));
+    check(runtime.homeService,'Home Service pricing is unavailable.',503);
+    return runtime.homeService.prices();
+  }
   if(path[0]==='inventory-connection'){admin(member);check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.config(member);}
   if(path[0]==='shifts'){admin(member);check(runtime.shifts,'Shift controls are not configured.',503);return path[1]==='alerts'?runtime.shifts.alerts(member,url):runtime.shifts.read(member,text(path[1],100));}
   if(path[0]==='notifications')return notifications.read(member,path);
@@ -146,7 +153,17 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     const existing=await first('SELECT * FROM orders WHERE id=?',id);
     if(existing) {await branchAccess(member,existing.branch); return decode(existing);}
     const kind=text(body.kind,20); check(['sale','held','quotation'].includes(kind),'Invalid order type.');
+    check(!Array.isArray(body.lines)||!body.lines.some((line:Row)=>['1358','01505','10333'].includes(line.id)),'Select the Home Service fee and booking area again before saving.');
     const totals=calculate(body,await catalogue(),isManagerRole(member.role));
+    let homeService:Row|null=null;
+    if(body.homeService!=null){
+      check(['admin','manager','supervisor','reception','cashier'].includes(member.role),'Office staff access required.',403);
+      check(runtime.homeService,'Home Service pricing is unavailable.',503);
+      homeService=await runtime.homeService.quote(body.homeService);
+      totals.extra=integer(totals.extra+homeService.fee,'Extra including Home Service');
+      totals.total=integer(totals.total+homeService.fee,'Total including Home Service');
+      await branchAccess(member,branch);
+    }
     let delivery:Row|null=null;
     if(body.delivery!=null){
       check(runtime.deliveries,'Delivery integration is unavailable.',503);
@@ -183,6 +200,7 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     if(kind==='sale')operations.push(...tracking.initialTasks(id,branch,totals.lines,tailorId,timestamp));
     if(kind==='sale')operations.push(stmt('INSERT INTO integration_events(id,order_id,branch,type,payload,created_at) VALUES (?,?,?,?,?,?)',uuid(),id,branch,'invoice.created',JSON.stringify({orderId:id,bill,branch,sourceId}),timestamp));
     for(const p of payments) operations.push(stmt('INSERT INTO payments (id,order_id,branch,amount,method,reference,actor,created_at) VALUES (?,?,?,?,?,?,?,?)',uuid(),id,branch,p.amount,p.method,p.reference,member.user_id,timestamp));
+    if(homeService) operations.push(stmt('UPDATE orders SET home_service_details=? WHERE id=?',JSON.stringify(homeService),id));
     for(const doc of docs) operations.push(stmt('UPDATE attachments SET order_id=? WHERE id=?',id,doc));
     operations.push(log(branch,member,`${kind}.created`,id,sourceId?`Converted ${sourceId}`:''));
     if(tailorId&&kind==='sale')operations.push(notifications.assigned(id,0,member.id));

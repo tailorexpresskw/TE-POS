@@ -8,6 +8,7 @@ import {createAuth} from './auth.mjs';
 import {createPush} from './push.mjs';
 import {createShifts} from './shifts.mjs';
 import {createDeliveries} from './deliveries.mjs';
+import {createHomeServicePricing} from './home-service.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.wasm':'application/wasm','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.ttf':'font/ttf','.otf':'font/otf','.css':'text/css; charset=utf-8','.txt':'text/plain; charset=utf-8'};
 function loopback(address){return ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);}
@@ -20,7 +21,8 @@ export async function createApp(options={}) {
   if(auth.needsSetup()&&(process.env.ADMIN_USERNAME||process.env.ADMIN_EMAIL)&&process.env.ADMIN_PASSWORD)await auth.createOwner({name:process.env.ADMIN_NAME||'Administrator',username:process.env.ADMIN_USERNAME,email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD});
   const push=createPush(storage.sqlite,dataDirectory,{enabled:options.push!==false&&process.env.DISABLE_WEB_PUSH!=='1',sender:options.pushSender,publicUrl});
   const deliveries=createDeliveries(storage.sqlite,{production,...options.inventory});
-  const service=createService({database:storage.database,bucket:storage.bucket,authenticate:auth.authenticate,setPassword:auth.setPassword,pushPublicKey:push.publicKey,shifts,deliveries});
+  const homeService=createHomeServicePricing({production,...options.homeService});
+  const service=createService({database:storage.database,bucket:storage.bucket,authenticate:auth.authenticate,setPassword:auth.setPassword,pushPublicKey:push.publicKey,shifts,deliveries,homeService});
   const server=http.createServer(async(incoming,outgoing)=>{
     const security={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin'};
     try{

@@ -126,9 +126,7 @@ extension Cashier on AppState {
                     child: TextButton.icon(
                       onPressed: () => update(() => cartTab = 1),
                       icon: Badge(
-                        label: Text(
-                          '${cart.length + (draftDelivery == null ? 0 : 1)}',
-                        ),
+                        label: Text('${cart.length + feeRowCount}'),
                         child: const Icon(
                           Icons.shopping_cart_outlined,
                           size: 17,
@@ -441,7 +439,9 @@ extension Cashier on AppState {
                                     color: const Color(0xffe0e0e5),
                                     child: Center(
                                       child: Text(
-                                        '${money(p['price'])} KWD',
+                                        isHomeServiceItem(p)
+                                            ? 'Booking area price'
+                                            : '${money(p['price'])} KWD',
                                         style: const TextStyle(fontSize: 10),
                                       ),
                                     ),
@@ -461,6 +461,10 @@ extension Cashier on AppState {
   }
 
   Future<void> addItem(Json p) async {
+    if (isHomeServiceItem(p)) {
+      await editHomeServiceFee();
+      return;
+    }
     if (p['category'] == 'Delivery fee') {
       await editCheckoutDelivery();
       return;
@@ -653,13 +657,20 @@ extension Cashier on AppState {
     return result;
   }
 
-  Widget deliveryCartRow() => Tooltip(
-    message: 'Edit delivery details',
+  Widget invoiceFeeCartRow({
+    required String id,
+    required String title,
+    required String description,
+    required int fee,
+    required VoidCallback onEdit,
+    VoidCallback? onRemove,
+  }) => Tooltip(
+    message: 'Edit $title',
     child: Material(
-      key: const ValueKey('cart-delivery-fee'),
+      key: ValueKey(id),
       color: Colors.white,
       child: InkWell(
-        onTap: busy ? null : editCheckoutDelivery,
+        onTap: busy ? null : onEdit,
         child: Container(
           padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
           decoration: const BoxDecoration(
@@ -671,15 +682,15 @@ extension Cashier on AppState {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Delivery fee',
-                      style: TextStyle(
+                    Text(
+                      title,
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
-                      '${draftDelivery!['areaName']} · ${draftDelivery!['customerPhone']}',
+                      description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 10, color: muted),
@@ -698,7 +709,7 @@ extension Cashier on AppState {
               SizedBox(
                 width: 64,
                 child: Text(
-                  money(deliveryFee),
+                  money(fee),
                   textAlign: TextAlign.right,
                   style: const TextStyle(fontSize: 11),
                 ),
@@ -706,14 +717,25 @@ extension Cashier on AppState {
               SizedBox(
                 width: 65,
                 child: Text(
-                  money(deliveryFee),
+                  money(fee),
                   textAlign: TextAlign.right,
                   style: const TextStyle(fontSize: 11),
                 ),
               ),
-              const SizedBox(
+              SizedBox(
                 width: 22,
-                child: Icon(Icons.edit_outlined, size: 15, color: green),
+                child: onRemove == null
+                    ? const Icon(Icons.edit_outlined, size: 15, color: green)
+                    : IconButton(
+                        tooltip: 'Remove $title',
+                        padding: EdgeInsets.zero,
+                        iconSize: 15,
+                        onPressed: busy ? null : onRemove,
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.redAccent,
+                        ),
+                      ),
               ),
             ],
           ),
@@ -771,12 +793,31 @@ extension Cashier on AppState {
           ),
         ),
         Expanded(
-          child: cart.isEmpty && draftDelivery == null
+          child: cart.isEmpty && feeRowCount == 0
               ? empty('Cart is empty', icon: Icons.shopping_bag_outlined)
               : ListView.builder(
-                  itemCount: cart.length + (draftDelivery == null ? 0 : 1),
+                  itemCount: cart.length + feeRowCount,
                   itemBuilder: (context, index) {
-                    if (index == cart.length) return deliveryCartRow();
+                    if (index >= cart.length) {
+                      if (draftHomeService != null && index == cart.length) {
+                        return invoiceFeeCartRow(
+                          id: 'cart-home-service-fee',
+                          title: 'Home Service fee',
+                          description: draftHomeService!['areaName'],
+                          fee: homeServiceFee,
+                          onEdit: editHomeServiceFee,
+                          onRemove: () => update(() => draftHomeService = null),
+                        );
+                      }
+                      return invoiceFeeCartRow(
+                        id: 'cart-delivery-fee',
+                        title: 'Delivery fee',
+                        description:
+                            '${draftDelivery!['areaName']} - ${draftDelivery!['customerPhone']}',
+                        fee: deliveryFee,
+                        onEdit: editCheckoutDelivery,
+                      );
+                    }
                     final l = cart[index];
                     return Material(
                       color: selected == index
@@ -904,7 +945,7 @@ extension Cashier on AppState {
             children: [
               totalLabel('Disc.', actualDiscount, onTap: manualDiscount),
               totalLabel('Extra', extra, onTap: addExtra),
-              totalLabel('Sub', subtotal + deliveryFee),
+              totalLabel('Sub', subtotal + deliveryFee + homeServiceFee),
               totalLabel('Tax 0%', 0),
               totalLabel('TOTAL', total, large: true),
             ],
@@ -1360,7 +1401,13 @@ extension Cashier on AppState {
       discount = o['discount'];
       extra =
           (o['extra'] as num).toInt() -
-          ((o['delivery_fee'] as num?)?.toInt() ?? 0);
+          ((o['delivery_fee'] as num?)?.toInt() ?? 0) -
+          invoiceHomeServiceFee(o);
+      draftHomeService =
+          o['home_service_details'] is Map &&
+              (o['home_service_details'] as Map).isNotEmpty
+          ? Json.from(o['home_service_details'])
+          : null;
       draftDelivery =
           o['delivery_details'] is Map &&
               (o['delivery_details'] as Map).isNotEmpty
@@ -1614,6 +1661,7 @@ extension Cashier on AppState {
         'discount': discount,
         'extra': extra,
         if (draftDelivery != null) 'delivery': draftDelivery,
+        if (draftHomeService != null) 'homeService': draftHomeService,
         'notes': notes,
         'staff': staff,
         'aggregator': aggregator,

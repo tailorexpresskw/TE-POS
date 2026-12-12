@@ -56,6 +56,8 @@ String invoiceHtml(
 }) {
   final lines = (order['lines'] as List? ?? []).cast<Map>();
   final deliveryFee = (order['delivery_fee'] as num?)?.toInt() ?? 0;
+  final homeServiceFee = invoiceHomeServiceFee(order);
+  final homeService = order['home_service_details'] as Map? ?? {};
   final delivery = order['delivery_details'] is Map
       ? order['delivery_details'] as Map
       : <String, dynamic>{};
@@ -107,7 +109,8 @@ ${lines.indexed.map((entry) {
 </tbody></table></section><div class="rule"></div>
 ${row('Gross / الإجمالي', money(order['subtotal'] ?? order['total']), bold: true)}
 ${row('Discount / الخصم', money(order['discount'] ?? 0))}
-${((order['extra'] ?? 0) - deliveryFee) == 0 ? '' : row('Extra', money((order['extra'] ?? 0) - deliveryFee))}
+${((order['extra'] ?? 0) - deliveryFee - homeServiceFee) == 0 ? '' : row('Extra', money((order['extra'] ?? 0) - deliveryFee - homeServiceFee))}
+${homeService.isEmpty ? '' : row('Home Service fee', '${money(homeServiceFee)} KWD - ${homeService['areaName'] ?? ''}')}
 ${delivery.isEmpty ? '' : row('Home delivery', '${money(deliveryFee)} KWD · ${delivery['areaName'] ?? ''}')}
 ${(delivery['dueDate'] ?? '') == '' ? '' : row('Delivery date', delivery['dueDate'])}
 ${(delivery['note'] ?? '') == '' ? '' : row('Delivery instructions', delivery['note'])}

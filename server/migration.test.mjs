@@ -29,7 +29,7 @@ for(const branchState of ['missing','inactive','active']){
       if(branchState!=='missing')assert.equal(branch.created_at,'2026-01-01T00:00:00Z');
       const invoiceAfter=app.storage.sqlite.prepare("SELECT * FROM orders WHERE id='home-invoice'").get();
       for(const key of Object.keys(invoiceBefore))assert.deepEqual(invoiceAfter[key],invoiceBefore[key]);
-      assert.equal(invoiceAfter.delivery_fee,0);assert.equal(invoiceAfter.delivery_details,'{}');
+      assert.equal(invoiceAfter.delivery_fee,0);assert.equal(invoiceAfter.delivery_details,'{}');assert.equal(invoiceAfter.home_service_details,'{}');
       assert.deepEqual(app.storage.sqlite.prepare("SELECT * FROM members WHERE id='home-staff'").get(),staffBefore);
       assert.equal(app.storage.sqlite.prepare("SELECT count(*) n FROM branches WHERE name='Home Service' OR code='HS'").get().n,1);
     }finally{await app.close();}
@@ -57,7 +57,7 @@ test('tracking migration preserves existing users, prices and payment balances',
     assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM job_events').get().n,0);
     assert.equal(app.storage.sqlite.prepare("SELECT username FROM members WHERE id='existing'").get().username,null);
     assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM notifications').get().n,0);
-    assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM _local_migrations').get().n,12);
+    assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM _local_migrations').get().n,13);
     assert.equal(app.storage.sqlite.prepare("SELECT active FROM branches WHERE id='aventura'").get().active,1);
     assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM branches WHERE active=1').get().n,10);
   }finally{await app.close();}

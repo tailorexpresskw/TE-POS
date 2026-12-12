@@ -1,0 +1,1 @@
+ALTER TABLE `orders` ADD `home_service_details` text DEFAULT '{}' NOT NULL;

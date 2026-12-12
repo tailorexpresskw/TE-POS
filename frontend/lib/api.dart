@@ -19,6 +19,8 @@ String uid() {
 }
 
 String money(num fils) => (fils / 1000).toStringAsFixed(3);
+int invoiceHomeServiceFee(Json order) =>
+    ((order['home_service_details'] as Map?)?['fee'] as num?)?.toInt() ?? 0;
 int parseMoney(String value) {
   if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(value.trim())) {
     throw Exception('Enter an amount with up to three decimals.');
