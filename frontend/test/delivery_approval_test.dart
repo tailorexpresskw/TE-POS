@@ -1,0 +1,135 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:tailor_express_pos/api.dart';
+import 'package:tailor_express_pos/app.dart';
+
+void main() {
+  for (final role in ['admin', 'supervisor', 'manager']) {
+    for (final width in [1440.0, 390.0]) {
+      testWidgets('$role delivery approval at $width', (tester) async {
+        tester.view.physicalSize = Size(width, 950);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final writes = <Json>[];
+        final order = <String, dynamic>{
+          'id': 'sale',
+          'bill': 'TEST-001',
+          'branch': 'zahra',
+          'document_type': 'invoice',
+          'status': 'Ongoing',
+          'job_status': 'Completed',
+          'delivery_details': {'fee': 2000},
+        };
+        final delivery = <String, dynamic>{
+          'id': 'delivery',
+          'revision': 0,
+          'approved_at': '',
+          'desired_status': 'draft',
+          'remote_status': '',
+          'remote_id': '',
+          'sync_state': 'draft',
+          'last_error': '',
+          'delivery_invoice_id': 'sale',
+          'driver_name': '',
+          'eta_label': '',
+          'delivered_at': '',
+          'payload': {
+            'invoiceNo': 'TEST-001',
+            'customerName': 'Test',
+            'customerPhone': '55551234',
+            'address': 'Block 1',
+            'areaName': 'Test area',
+            'dueDate': '',
+            'readyTimeAt': '',
+            'chargeFils': 2000,
+          },
+        };
+        Api.client = MockClient((request) async {
+          dynamic result;
+          switch (request.url.path) {
+            case '/api/auth/status':
+              result = {'authenticated': true};
+            case '/api/boot':
+              result = {
+                'member': {
+                  'id': 'staff',
+                  'name': role,
+                  'role': role,
+                  'branches': ['zahra'],
+                },
+                'branches': [
+                  {'id': 'zahra', 'name': 'Zahra Complex'},
+                ],
+                'catalogue': [],
+                'methods': ['Cash'],
+                'staff': [],
+                'coupons': [],
+                'statuses': ['Ongoing'],
+              };
+            case '/api/orders/sale':
+              result = {
+                'order': order,
+                'related': [],
+                'tasks': [
+                  {'status': 'Completed'},
+                ],
+              };
+            case '/api/orders/sale/delivery':
+              if (request.method == 'POST') {
+                writes.add(Json.from(jsonDecode(request.body)));
+                delivery.addAll({
+                  'approved_at': '2026-12-13T09:00:00Z',
+                  'desired_status': 'ready',
+                  'sync_state': 'pending',
+                });
+              }
+              result = {'configured': true, 'delivery': delivery};
+            default:
+              result = {
+                'orders': [],
+                'payments': [],
+                'expenses': [],
+                'jobs': [],
+                'summary': {},
+                'items': [],
+                'unread': 0,
+              };
+          }
+          return http.Response(jsonEncode(result), 200);
+        });
+        await tester.pumpWidget(const PosRoot());
+        await tester.pumpAndSettle();
+        final app = tester.state<AppState>(find.byType(PosApp));
+        final pending = app.customerDelivery({'id': 'sale'});
+        await tester.pumpAndSettle();
+        expect(find.text('Customer home delivery'), findsOneWidget);
+        final send = find.ancestor(
+          of: find.text('Send delivery request'),
+          matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+        );
+        await tester.ensureVisible(send);
+        expect(
+          tester.widget<FilledButton>(send).onPressed != null,
+          role != 'manager',
+        );
+        if (role != 'manager') {
+          await tester.tap(send);
+          await tester.pumpAndSettle();
+          expect(writes.single, {'action': 'send', 'revision': 0});
+        } else {
+          expect(writes, isEmpty);
+        }
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        await pending;
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 2));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+}

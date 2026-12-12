@@ -69,7 +69,7 @@ async function fixture({fetcher}={}){
   async function call(route,user='admin',body,status=200){const response=await fetch(base+'/api/'+route,{method:body?'POST':'GET',headers:{...(cookies[user]?{Cookie:cookies[user]}:{}),...(body?{'Content-Type':'application/json',Origin:base}:{})},body:body?JSON.stringify(body):undefined});const result=await response.json();assert.equal(response.status,status,`${user} ${route}: ${JSON.stringify(result)}`);return result;}
   async function login(username){const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});assert.equal(response.status,200);cookies[username]=response.headers.get('set-cookie').split(';')[0];}
   await app.auth.createOwner({name:'Admin',username:'admin',password});await login('admin');
-  for(const [username,role,branches]of [['reception','reception',['zahra']],['other','reception',['avenues']],['tailor','tailor',['zahra']],['supervisor','supervisor',['zahra']]]){ids[username]=(await call('members','admin',{username,role,branches,name:username,password})).id;await login(username);}
+  for(const [username,role,branches]of [['reception','reception',['zahra']],['other','reception',['avenues']],['tailor','tailor',['zahra']],['supervisor','supervisor',['zahra']],['manager','manager',['zahra']]]){ids[username]=(await call('members','admin',{username,role,branches,name:username,password})).id;await login(username);}
   await call('inventory-connection','admin',{mappings:[{branch:'zahra',inventoryBranchId:'B008'},{branch:'avenues',inventoryBranchId:'B003'}]});
   const customer=await call('customers','admin',{name:'Test Customer',phone:'55551234',address:'Block 1, Street 2, House 3'});
   async function sale(branch='zahra'){const original=await call('orders','admin',{id:randomUUID(),branch,kind:'sale',customerId:customer.id,tailorId:branch==='zahra'?ids.tailor:'',lines:[{id:'1001',price:2000,qty:1,note:'Internal measurement, do not send'}],payments:[]});const result=await call('orders/'+original.id,'admin',{action:'charge',id:randomUUID(),version:original.version,chargeKind:'delivery',name:'Delivery fee',amount:2000});return {...result,_deliveryInvoice:result.adjustment};}
@@ -91,7 +91,7 @@ test('Reception sends a draft linked to its delivery sub-invoice; inventory sees
     await call('orders/'+order.id+'/delivery','reception',{action:'create',version:order.version,deliveryInvoiceId:order._deliveryInvoice.id,areaName:'Test Area',address:'A different address'},409);
     await app.deliveries.flush();assert.equal(storage.data().deliveries.length,0);
     await call('orders/'+order.id+'/delivery','reception',{action:'send',revision:local.revision},409);
-    await call('orders/'+order.id+'/delivery','supervisor',{action:'send',revision:local.revision},403);
+    await call('orders/'+order.id+'/delivery','supervisor',{action:'send',revision:local.revision},409);
     await f.approve(order);await app.deliveries.flush();assert.equal(storage.data().deliveries.length,0,'Checking work alone must not submit delivery');
     local=await call('orders/'+order.id+'/delivery','reception',{action:'send',revision:local.revision});assert.ok(local.approved_at);assert.equal(local.approved_by,f.ids.reception);
     await app.deliveries.flush();assert.equal(storage.data().deliveries.length,1);assert.equal(storage.data().deliveries[0].status,'ready');assert.equal(storage.data().deliveries[0].invoiceNo,order._deliveryInvoice.bill);
@@ -102,6 +102,29 @@ test('Reception sends a draft linked to its delivery sub-invoice; inventory sees
     const status=await call('orders/'+order.id+'/customer-status','reception');assert.equal(status.delivery.status,'delivered');assert.ok(status.delivery.deliveredAt);
     assert.equal(JSON.stringify(app.storage.sqlite.prepare('SELECT total,paid FROM orders WHERE id=?').get(order.id)),before);assert.equal(storage.data().items[0].baseQty,10);assert.equal(storage.data().deliveries.length,1);
     assert.ok((await call('notifications','reception')).items.some(n=>n.type==='delivery'&&n.message.includes('delivered')));assert.ok(!(await call('notifications','other')).items.some(n=>n.type==='delivery'));
+  }finally{await f.close();}
+});
+
+test('Admin and assigned Supervisor approve delivery after the work check; other branches and roles cannot',async()=>{
+  const f=await fixture();try{
+    for(const role of ['admin','supervisor']){
+      const order=await f.sale();let row=await f.request(order);
+      await f.call('orders/'+order.id+'/delivery',role,{action:'send',revision:row.revision},409);
+      await f.app.deliveries.flush();assert.equal(f.storage.data().deliveries.some(d=>d.posRequestId===row.id),false);
+      await f.approve(order);
+      await f.call('orders/'+order.id+'/delivery','manager',{action:'send',revision:row.revision},403);
+      await f.call('orders/'+order.id+'/delivery','tailor',{action:'send',revision:row.revision},403);
+      row=await f.call('orders/'+order.id+'/delivery',role,{action:'send',revision:row.revision});
+      assert.equal(row.approved_by,role==='admin'?f.app.storage.sqlite.prepare("SELECT id FROM members WHERE role='admin'").get().id:f.ids.supervisor);
+      assert.ok(row.approved_at);
+      await f.app.deliveries.flush();
+      const remote=f.storage.data().deliveries.find(d=>d.posRequestId===row.id);
+      assert.equal(remote.status,'ready');assert.equal(remote.posApprovedBy,row.approved_by);
+    }
+    const otherOrder=await f.sale('avenues'),otherRow=await f.request(otherOrder,'other');
+    await f.call('orders/'+otherOrder.id+'/delivery','supervisor',{action:'send',revision:otherRow.revision},403);
+    await f.call('orders/'+otherOrder.id+'/delivery','supervisor',undefined,403);
+    assert.equal(f.storage.data().deliveries.length,2);
   }finally{await f.close();}
 });
 
@@ -128,7 +151,7 @@ test('Reception includes home delivery in the first invoice atomically and appro
     await f.approve(sale);
     assert.equal(app.storage.sqlite.prepare('SELECT SUM(amount) n FROM work_credits WHERE order_id=?').get(sale.id).n,2000);
     row=(await call('orders/'+sale.id+'/delivery','reception')).delivery;
-    await call('orders/'+sale.id+'/delivery','supervisor',{action:'send',revision:row.revision},403);
+    await call('orders/'+sale.id+'/delivery','manager',{action:'send',revision:row.revision},403);
     await call('orders/'+sale.id+'/delivery','reception',{action:'send',revision:row.revision});
     await app.deliveries.flush();assert.equal(storage.data().deliveries.length,1);
     const remote=storage.data().deliveries[0];assert.equal(remote.status,'ready');assert.equal(remote.fromBranchId,'B008');assert.equal(remote.invoiceNo,sale.bill);assert.equal(remote.customerPhone,delivery.customerPhone);assert.equal(remote.address,delivery.address);

@@ -350,7 +350,7 @@ extension InventoryDeliveries on AppState {
                               ),
                             if (delivery == null) ...[
                               const Text(
-                                'Create a delivery sub-invoice, enter the address and phone, then let Reception approve and send the request. Nothing is created in inventory before approval.',
+                                'Create a delivery sub-invoice, enter the address and phone, then let Reception, Admin or Supervisor approve and send the request. Nothing is created in inventory before approval.',
                               ),
                               const SizedBox(height: 12),
                               if (charges.isEmpty)
@@ -393,7 +393,7 @@ extension InventoryDeliveries on AppState {
                                 terminal
                                     ? 'Dispatch: ${remote.toString().replaceAll('_', ' ')}'
                                     : draft
-                                    ? 'Awaiting reception approval'
+                                    ? 'Awaiting delivery approval'
                                     : remote == 'ready'
                                     ? 'Ready in inventory'
                                     : 'Sending approved delivery',
@@ -457,19 +457,19 @@ extension InventoryDeliveries on AppState {
                                 const SizedBox(height: 14),
                                 Text(
                                   checked
-                                      ? 'Work has been checked. Reception can approve and send delivery now.'
+                                      ? 'Work has been checked. Reception, Admin or Supervisor can approve and send delivery now.'
                                       : 'Reception must check the finished work before sending delivery.',
                                 ),
-                                if (!canReviewWork)
+                                if (!canApproveDelivery)
                                   const Text(
-                                    'Only Reception or Admin can approve and send this draft.',
+                                    'Only Reception, Admin or Supervisor can approve and send this draft.',
                                   ),
                                 const SizedBox(height: 10),
                                 FilledButton.icon(
                                   onPressed:
                                       saving ||
                                           !checked ||
-                                          !canReviewWork ||
+                                          !canApproveDelivery ||
                                           delivery['delivery_invoice_id'] ==
                                               null
                                       ? null
@@ -526,7 +526,7 @@ extension InventoryDeliveries on AppState {
                             ],
                             const SizedBox(height: 15),
                             const Text(
-                              'Send delivery request is Reception’s approval. It creates a Ready request in inventory for dispatch and does not add another charge or collect payment.',
+                              'Send delivery request approves dispatch. It creates a Ready request in inventory for dispatch and does not add another charge or collect payment.',
                               style: TextStyle(color: muted, fontSize: 12),
                             ),
                             if (error != null)
@@ -759,7 +759,7 @@ extension InventoryDeliveries on AppState {
                   );
                   if (ctx.mounted) Navigator.pop(ctx, true);
                   notice(
-                    'Delivery fee and address added to this invoice. Dispatch still needs Reception approval.',
+                    'Delivery fee and address added to this invoice. Dispatch still needs approval from Reception, Admin or Supervisor.',
                   );
                   return;
                 }
@@ -789,7 +789,7 @@ extension InventoryDeliveries on AppState {
                 notice(
                   send
                       ? 'Approved. Sending automatically to inventory as Ready.'
-                      : 'Draft saved only in POS. Reception approval is required before sending.',
+                      : 'Draft saved only in POS. Reception, Admin or Supervisor must approve before sending.',
                 );
               } catch (e) {
                 if (ctx.mounted) {
@@ -857,7 +857,7 @@ extension InventoryDeliveries on AppState {
                               const SizedBox(height: 12),
                               if (checkout)
                                 const Text(
-                                  'The selected area fee is included with the services on the first invoice. Nothing is sent to inventory before Reception approves dispatch.',
+                                  'The selected area fee is included with the services on the first invoice. Nothing is sent to inventory before Reception, Admin or Supervisor approves dispatch.',
                                 ),
                               DropdownButtonFormField<String>(
                                 initialValue: area,
@@ -992,13 +992,13 @@ extension InventoryDeliveries on AppState {
                               const SizedBox(height: 12),
                               Text(
                                 checkout
-                                    ? 'Save the invoice to keep this delivery draft. Reception sends it after checking the work.'
+                                    ? 'Save the invoice to keep this delivery draft. Reception, Admin or Supervisor sends it after the work is checked.'
                                     : settings['canMarkReady'] == true
-                                    ? 'Reception can approve and send this request now.'
+                                    ? 'Reception, Admin or Supervisor can approve and send this request now.'
                                     : 'Save the draft now. Reception must check the finished work before sending.',
                               ),
                               const Text(
-                                'Nothing is created in inventory until Reception approves with Send delivery request.',
+                                'Nothing is created in inventory until dispatch is approved with Send delivery request.',
                                 style: TextStyle(color: muted, fontSize: 12),
                               ),
                               if (error != null)
@@ -1046,7 +1046,7 @@ extension InventoryDeliveries on AppState {
                             FilledButton.icon(
                               onPressed:
                                   saving ||
-                                      !canReviewWork ||
+                                      !canApproveDelivery ||
                                       settings['canMarkReady'] != true
                                   ? null
                                   : () => save(true),
