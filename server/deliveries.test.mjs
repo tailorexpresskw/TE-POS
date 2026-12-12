@@ -141,9 +141,9 @@ test('Reception includes home delivery in the first invoice atomically and appro
 test('checkout delivery validates quote and contact details before saving, and survives held conversion once',async()=>{
   const f=await fixture();try{
     const {call,app,storage}=f;
-    const delivery={fee:2000,areaName:'Test Area',customerName:'Test',customerPhone:'55551234',address:'Test address'};
+    const delivery={fee:2000,areaName:'Test Area',customerName:'Test',customerPhone:'55551234',address:'Test address',readyTimeAt:'2026-12-19T21:30:00.000Z'};
     const base={branch:'zahra',kind:'sale',lines:[{id:'1001',price:2000,qty:1}],payments:[]};
-    for(const [change,status]of [[{fee:1},409],[{address:''},400],[{customerPhone:'bad'},400],[{dueDate:'2026-02-31'},400],[{areaName:'Missing'},400]]){
+    for(const [change,status]of [[{fee:1},409],[{address:''},400],[{customerPhone:'bad'},400],[{dueDate:'2026-02-31'},400],[{readyTimeAt:'bad'},400],[{areaName:'Missing'},400]]){
       const id=randomUUID();await call('orders','reception',{...base,id,delivery:{...delivery,...change}},status);assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM orders WHERE id=?').get(id).n,0);
     }
     const held=await call('orders','reception',{...base,id:randomUUID(),kind:'held',delivery});
@@ -151,6 +151,9 @@ test('checkout delivery validates quote and contact details before saving, and s
     assert.equal((await call('orders/'+held.id+'/delivery','reception')).delivery,null);
     const sale=await call('orders','reception',{...base,id:randomUUID(),delivery,sourceId:held.id,sourceVersion:held.version});
     assert.equal(sale.total,4000);assert.equal(sale.extra,2000);
+    assert.equal(sale.delivery_details.readyTimeAt,delivery.readyTimeAt);
+    assert.equal(sale.delivery_details.dueDate,'');
+    assert.equal((await call('orders/'+sale.id+'/delivery','reception')).delivery.payload.readyTimeAt,delivery.readyTimeAt);
     assert.equal(app.storage.sqlite.prepare('SELECT count(*) n FROM customer_deliveries').get().n,1);
     await app.deliveries.flush();assert.equal(storage.data().deliveries.length,0);
     // A free delivery is intentional, not a missing fee; it still needs approval.

@@ -137,6 +137,67 @@ void main() {
         find.widgetWithText(TextFormField, 'Full delivery address'),
         'Block 1, Street 2',
       );
+      final deliveryDate = find.byKey(const ValueKey('delivery-date-picker'));
+      final readyTime = find.byKey(const ValueKey('ready-time-picker'));
+      final month = DateTime.now().toUtc().add(const Duration(hours: 3));
+      await tester.ensureVisible(deliveryDate);
+      await tester.tap(deliveryDate);
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(find.text('20').last);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      final expectedDate = DateTime(
+        month.year,
+        month.month,
+        20,
+      ).toIso8601String().substring(0, 10);
+      expect(
+        tester.widget<TextFormField>(deliveryDate).controller!.text,
+        expectedDate,
+      );
+      await tester.ensureVisible(readyTime);
+      await tester.tap(readyTime);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('21').last);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TimePickerDialog), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pumpAndSettle();
+      final clockFields = find.descendant(
+        of: find.byType(TimePickerDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(clockFields.at(0), '0');
+      await tester.enterText(clockFields.at(1), '30');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      final expectedReady = DateTime.utc(
+        month.year,
+        month.month,
+        21,
+        0,
+        30,
+      ).subtract(const Duration(hours: 3)).toIso8601String();
+      // Cancelling a calendar must leave the selected schedule intact.
+      final readyLabel = tester
+          .widget<TextFormField>(readyTime)
+          .controller!
+          .text;
+      await tester.tap(readyTime);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DatePickerDialog),
+          matching: find.text('Cancel'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextFormField>(readyTime).controller!.text,
+        readyLabel,
+      );
       await tester.tap(find.text('Add delivery to invoice'));
       await tester.pumpAndSettle();
       final state = tester.state<AppState>(find.byType(PosApp));
@@ -170,6 +231,8 @@ void main() {
       expect(writes.single['extra'], 0);
       expect(writes.single['delivery']['fee'], 2000);
       expect(writes.single['delivery']['address'], 'Block 1, Street 2');
+      expect(writes.single['delivery']['dueDate'], expectedDate);
+      expect(writes.single['delivery']['readyTimeAt'], expectedReady);
       expect(writes.single['payments'][0]['amount'], 4000);
       expect(writes.single['lines'].length, 1);
       expect(state.draftDelivery, isNull);

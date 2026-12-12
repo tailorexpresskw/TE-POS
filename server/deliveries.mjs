@@ -51,7 +51,7 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
     const customerName=text(input.customerName,100),customerPhone=text(input.customerPhone,30),address=text(input.address,1500),dueDate=text(input.dueDate??'',10),readyTimeAt=text(input.readyTimeAt??'',40);
     check(customerName&&/^[+\d\s()-]{5,30}$/.test(customerPhone)&&address,'Enter the customer name, phone and full address.');
     check(!dueDate||/^\d{4}-\d{2}-\d{2}$/.test(dueDate)&&Number.isFinite(Date.parse(dueDate))&&new Date(dueDate).toISOString().slice(0,10)===dueDate,'Use a valid delivery date.');
-    check(!readyTimeAt||(dueDate&&Number.isFinite(Date.parse(readyTimeAt))),'Use a valid ready time and delivery date.');
+    check(!readyTimeAt||Number.isFinite(Date.parse(readyTimeAt)),'Use a valid ready date and time.');
     return {customerName,customerPhone,address,dueDate,readyTimeAt,note:text(input.note??'',1000)};
   }
   async function checkout(actor,branch,input){

@@ -654,7 +654,7 @@ extension InventoryDeliveries on AppState {
         ),
         time = TextEditingController(
           text: payload['readyTimeAt'] != null && payload['readyTimeAt'] != ''
-              ? displayDate(payload['readyTimeAt']).substring(11)
+              ? displayDate(payload['readyTimeAt'])
               : '',
         ),
         note = TextEditingController(text: payload['note'] ?? '');
@@ -669,6 +669,66 @@ extension InventoryDeliveries on AppState {
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, set) {
+            Future<DateTime?> pickDate(String value) {
+              final now = DateTime.now().toUtc().add(const Duration(hours: 3));
+              final initial = DateTime.tryParse(value) ?? now;
+              return showDatePicker(
+                context: ctx,
+                initialDate: initial,
+                firstDate: DateTime(min(2000, initial.year)),
+                lastDate: DateTime(
+                  initial.year > 2100 ? initial.year : 2100,
+                  12,
+                  31,
+                ),
+              );
+            }
+
+            Future<void> chooseDeliveryDate() async {
+              final picked = await pickDate(date.text);
+              if (picked != null && ctx.mounted) {
+                set(
+                  () => date.text = picked.toIso8601String().substring(0, 10),
+                );
+              }
+            }
+
+            Future<void> chooseReadyTime() async {
+              final current = DateTime.tryParse(
+                time.text.replaceFirst(' ', 'T'),
+              );
+              final pickedDate = await pickDate(
+                current?.toIso8601String() ?? date.text,
+              );
+              if (pickedDate == null || !ctx.mounted) return;
+              final pickedTime = await showTimePicker(
+                context: ctx,
+                initialTime: current == null
+                    ? const TimeOfDay(hour: 9, minute: 0)
+                    : TimeOfDay.fromDateTime(current),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(alwaysUse24HourFormat: true),
+                  child: child!,
+                ),
+              );
+              if (pickedTime != null && ctx.mounted) {
+                set(
+                  () => time.text =
+                      '${pickedDate.toIso8601String().substring(0, 10)} '
+                      '${pickedTime.hour.toString().padLeft(2, '0')}:'
+                      '${pickedTime.minute.toString().padLeft(2, '0')}',
+                );
+              }
+            }
+
+            String readyTimeAt() => time.text.isEmpty
+                ? ''
+                : DateTime.parse(
+                    '${time.text.replaceFirst(' ', 'T')}:00+03:00',
+                  ).toUtc().toIso8601String();
+
             Future<void> save(bool send) async {
               if (!formKey.currentState!.validate()) return;
               set(() {
@@ -693,11 +753,7 @@ extension InventoryDeliveries on AppState {
                       'customerPhone': phone.text.trim(),
                       'address': address.text.trim(),
                       'dueDate': date.text.trim(),
-                      'readyTimeAt': time.text.isEmpty
-                          ? ''
-                          : DateTime.parse(
-                              '${date.text}T${time.text}:00+03:00',
-                            ).toUtc().toIso8601String(),
+                      'readyTimeAt': readyTimeAt(),
                       'note': note.text.trim(),
                     },
                   );
@@ -718,11 +774,7 @@ extension InventoryDeliveries on AppState {
                     'customerPhone': phone.text.trim(),
                     'address': address.text.trim(),
                     'dueDate': date.text.trim(),
-                    'readyTimeAt': time.text.isEmpty
-                        ? ''
-                        : DateTime.parse(
-                            '${date.text}T${time.text}:00+03:00',
-                          ).toUtc().toIso8601String(),
+                    'readyTimeAt': readyTimeAt(),
                     'note': note.text.trim(),
                   }),
                 );
@@ -866,10 +918,24 @@ extension InventoryDeliveries on AppState {
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
+                                key: const ValueKey('delivery-date-picker'),
                                 controller: date,
-                                decoration: const InputDecoration(
-                                  labelText:
-                                      'Delivery date (YYYY-MM-DD, optional)',
+                                readOnly: true,
+                                onTap: saving ? null : chooseDeliveryDate,
+                                decoration: InputDecoration(
+                                  labelText: 'Delivery date (optional)',
+                                  prefixIcon: const Icon(
+                                    Icons.calendar_month_outlined,
+                                  ),
+                                  suffixIcon: date.text.isEmpty
+                                      ? null
+                                      : IconButton(
+                                          tooltip: 'Clear delivery date',
+                                          onPressed: saving
+                                              ? null
+                                              : () => set(() => date.clear()),
+                                          icon: const Icon(Icons.clear),
+                                        ),
                                 ),
                                 validator: (v) => v == null || v.isEmpty
                                     ? null
@@ -885,19 +951,34 @@ extension InventoryDeliveries on AppState {
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
+                                key: const ValueKey('ready-time-picker'),
                                 controller: time,
-                                decoration: const InputDecoration(
+                                readOnly: true,
+                                onTap: saving ? null : chooseReadyTime,
+                                decoration: InputDecoration(
                                   labelText:
-                                      'Ready time (HH:mm Kuwait, optional)',
+                                      'Ready date and time (Kuwait, optional)',
+                                  prefixIcon: const Icon(
+                                    Icons.event_available_outlined,
+                                  ),
+                                  suffixIcon: time.text.isEmpty
+                                      ? null
+                                      : IconButton(
+                                          tooltip: 'Clear ready time',
+                                          onPressed: saving
+                                              ? null
+                                              : () => set(() => time.clear()),
+                                          icon: const Icon(Icons.clear),
+                                        ),
                                 ),
                                 validator: (v) => v == null || v.isEmpty
                                     ? null
-                                    : RegExp(
-                                            r'^([01]\d|2[0-3]):[0-5]\d$',
-                                          ).hasMatch(v) &&
-                                          date.text.isNotEmpty
+                                    : DateTime.tryParse(
+                                            v.replaceFirst(' ', 'T'),
+                                          ) !=
+                                          null
                                     ? null
-                                    : 'Enter a 24-hour time and delivery date.',
+                                    : 'Select a ready date and time.',
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
