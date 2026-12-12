@@ -65,6 +65,7 @@ html = replace_once(html, '      const canDelete = state.user.role === "admin" |
     '      const canSet = !d.posRequestId && ["admin", "manager", "supervisor", "driver_supervisor", "staff"].includes(state.user.role);\n      const canAssignDriver')
 output('public/index.html', original, html)
 shutil.copy2(root / 'integrations/inventory/pos-deliveries.cjs', stage / 'pos-deliveries.cjs')
+shutil.copy2(root / 'integrations/inventory/delivery-areas.json', stage / 'delivery-areas.json')
 (stage / 'package.json').write_text(json.dumps({'private': True, 'type': 'commonjs'}), encoding='utf-8')
 (stage / 'apply-manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
 print('Inventory adapter and patches prepared in work/inventory-integration; source working tree unchanged.')

@@ -7,6 +7,37 @@ import {createRequire} from 'node:module';
 import {createApp} from './index.mjs';
 const {installPosIntegration,guardPosDelivery}=createRequire(import.meta.url)('../integrations/inventory/pos-deliveries.cjs');
 
+test('Inventory catalogue uses Storage defaults and validates nameEn and KWD prices on dispatch',async()=>{
+  const storage=await inventory();
+  try{
+    const headers={Authorization:'Bearer '+storage.key,'Content-Type':'application/json'};
+    const catalogue=async()=>{const response=await fetch(storage.url+'/api/integrations/pos/catalogue',{headers});assert.equal(response.status,200);return response.json();};
+    storage.mutate(data=>{data.deliveryAreas=[];});
+    const defaults=await catalogue();
+    assert.ok(defaults.areas.length>90);
+    assert.equal(defaults.areas.find(a=>a.name==='Abdullah al-Salem').chargeFils,2000);
+    storage.mutate(data=>{data.deliveryAreas=[
+      {nameEn:'Custom Area',nameAr:'Test Arabic',zone:'2',charge:'2.125 KWD'},
+      {nameEn:'Disabled Area',charge:'1.000 KWD',active:false},
+      {nameEn:'String Disabled',charge:'1.000',active:'false'},
+      {nameEn:'Invalid price',charge:'not a price'},
+      {nameEn:'Too precise',charge:'1.0001'},
+      {nameEn:'Al-Masayel',charge:'1.000'}
+    ];});
+    assert.deepEqual((await catalogue()).areas,[{name:'Custom Area',nameAr:'Test Arabic',zone:'2',chargeFils:2125}]);
+    const body={requestId:randomUUID(),sourceOrderId:'test-order',sourceBranchId:'zahra',fromBranchId:'B008',invoiceNo:'TEST-001',desiredStatus:'ready',revision:1,approvedAt:new Date().toISOString(),approvedBy:'reception',customerName:'Test Customer',customerPhone:'55551234',address:'Block 1, House 2',areaName:'Custom Area',chargeFils:2125};
+    const send=payload=>fetch(storage.url+'/api/integrations/pos/deliveries',{method:'POST',headers,body:JSON.stringify(payload)});
+    assert.equal((await send({...body,chargeFils:2000})).status,409);
+    assert.equal(storage.data().deliveries.length,0);
+    const response=await send(body);assert.equal(response.status,200);assert.equal((await response.json()).chargeFils,2125);
+    assert.equal(storage.data().deliveries[0].areaName,'Custom Area');
+    assert.equal(storage.data().deliveries[0].deliveryCharge,'2.125');
+    storage.mutate(data=>{data.deliveryAreas[0].active=false;});
+    assert.equal((await catalogue()).areas.length,0,'An inactive custom catalogue must not revert to defaults');
+    assert.equal((await send({...body,requestId:randomUUID()})).status,400);
+  }finally{await storage.close();}
+});
+
 async function inventory(){
   let data={branches:[{id:'B001',name:'Main Storage'},{id:'B008',name:'Zahra'},{id:'B003',name:'Avenues'}],deliveryAreas:[{name:'Test Area',nameAr:'',zone:'One',charge:'2.000',active:true}],deliveries:[],users:[{id:'driver',name:'Test Driver'}],items:[{id:'unchanged',baseQty:10}],requests:[]};
   const key=randomBytes(32).toString('hex'),routes=[];

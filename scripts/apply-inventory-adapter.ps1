@@ -17,6 +17,7 @@ foreach ($taskRelative in $taskFiles) {
 }
 $taskModule = Join-Path $taskInventory 'pos-deliveries.cjs'
 if (Test-Path -LiteralPath $taskModule) { throw 'Inventory connector already exists. Review it before replacing it.' }
+if (Test-Path -LiteralPath (Join-Path $taskInventory 'delivery-areas.json')) { throw 'Inventory delivery defaults already exist. Review before replacing them.' }
 $taskBackup = Join-Path $taskProject ('data/inventory-source-backups/' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path (Join-Path $taskBackup 'public') -Force | Out-Null
 foreach ($taskRelative in $taskFiles) {
@@ -27,11 +28,12 @@ try {
         Copy-Item -LiteralPath (Join-Path $taskPrepared $taskRelative) -Destination (Join-Path $taskInventory $taskRelative) -Force
     }
     Copy-Item -LiteralPath (Join-Path $taskPrepared 'pos-deliveries.cjs') -Destination $taskModule
+    Copy-Item -LiteralPath (Join-Path $taskPrepared 'delivery-areas.json') -Destination (Join-Path $taskInventory 'delivery-areas.json')
 } catch {
     foreach ($taskRelative in $taskFiles) {
         Copy-Item -LiteralPath (Join-Path $taskBackup $taskRelative) -Destination (Join-Path $taskInventory $taskRelative) -Force
     }
     throw
 }
-Write-Output 'Inventory connector applied to server.js, public/index.html and pos-deliveries.cjs. Inventory data.json and existing working changes were not modified.'
+Write-Output 'Inventory connector and delivery defaults applied. Inventory data.json and existing working changes were not modified.'
 Write-Output "Source backup: $taskBackup"

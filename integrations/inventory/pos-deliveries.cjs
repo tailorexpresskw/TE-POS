@@ -1,6 +1,26 @@
 // Server-only POS delivery adapter for the existing Storage Manage Method app.
 // No staff password or browser user ID is accepted as integration authentication.
 const {createHash,timingSafeEqual,randomUUID} = require('node:crypto');
+const defaultAreas = require('./delivery-areas.json');
+
+// Match Storage's fallback catalogue and its persisted nameEn/KWD price format.
+function deliveryAreas(data) {
+  const source=data.deliveryAreas?.length?data.deliveryAreas:defaultAreas;
+  const key=value=>String(value||'').trim().toLowerCase().replace(/[\u2018\u2019']/g,"'").replace(/\s+/g,' ');
+  const seen=new Set(),areas=[];
+  for(const row of source){
+    const name=String(row.nameEn||row.name||'').trim(),nameAr=String(row.nameAr||'').trim(),id=key(name||nameAr);
+    if(!id||id==='al-masayel'||seen.has(id))continue;
+    seen.add(id);
+    if(row.active===false||row.active===0||String(row.active).toLowerCase()==='false')continue;
+    const price=String(row.charge??'').trim().match(/^(\d+)(?:\.(\d{1,3}))?\s*(?:KWD)?$/i);
+    if(!price)continue;
+    const chargeFils=Number(price[1])*1000+Number((price[2]||'').padEnd(3,'0'));
+    if(!Number.isSafeInteger(chargeFils))continue;
+    areas.push({name:name||nameAr,nameAr,zone:String(row.zone||'').trim(),chargeFils});
+  }
+  return areas.sort((a,b)=>Number(a.zone||0)-Number(b.zone||0)||a.name.localeCompare(b.name));
+}
 
 function installPosIntegration({app,loadData,saveData,mainStorageBranchId,token=process.env.POS_INTEGRATION_KEY}) {
   // Legacy routes read/modify/save a shared JSON file. Serialize their complete
@@ -39,7 +59,7 @@ function installPosIntegration({app,loadData,saveData,mainStorageBranchId,token=
   app.get('/api/integrations/pos/catalogue',route(async(req,res)=>{
     const data=await loadData();
     res.json({version:2,branches:data.branches.filter(b=>b.id!==mainStorageBranchId).map(b=>({id:b.id,name:b.name})),
-      areas:(data.deliveryAreas||[]).filter(a=>a.active!==false&&a.active!==0).map(a=>({name:a.name,nameAr:a.nameAr||'',zone:a.zone||'',chargeFils:Math.round(Number(a.charge||0)*1000)}))});
+      areas:deliveryAreas(data)});
   }));
   app.get('/api/integrations/pos/deliveries/:requestId',route(async(req,res)=>{
     const data=await loadData(),row=data.deliveries.find(d=>d.posRequestId===req.params.requestId);
@@ -70,9 +90,9 @@ function installPosIntegration({app,loadData,saveData,mainStorageBranchId,token=
       check(!row||!['in_transit','delivered','cancelled'].includes(row.status),'Dispatched delivery details cannot change.',409);
       const customerName=text(body.customerName,100),customerPhone=text(body.customerPhone,30),address=text(body.address,1500),areaName=text(body.areaName,150);
       check(customerName&&/^[+\d\s()-]{5,30}$/.test(customerPhone)&&address,'Customer name, phone and address are required.');
-      const area=(data.deliveryAreas||[]).find(a=>a.name===areaName&&a.active!==false&&a.active!==0);
+      const area=deliveryAreas(data).find(a=>a.name===areaName);
       check(area,'The delivery area is inactive or missing.');
-      const chargeFils=Math.round(Number(area.charge||0)*1000);
+      const chargeFils=area.chargeFils;
       check(Number.isSafeInteger(chargeFils)&&chargeFils>=0&&chargeFils===body.chargeFils,'The delivery price changed. Review the request in POS.',409);
       const dueDate=text(body.dueDate||'',10),readyTimeAt=text(body.readyTimeAt||'',40);
       check(!dueDate||/^\d{4}-\d{2}-\d{2}$/.test(dueDate),'Invalid due date.');

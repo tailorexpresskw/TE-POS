@@ -1,0 +1,608 @@
+[
+  {
+    "nameEn": "Abdullah al-Salem",
+    "nameAr": "عبدالله السالم",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Adailiya",
+    "nameAr": "العديلية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Al-Masayel",
+    "nameAr": "المنصورية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Bnied Al-Gar",
+    "nameAr": "بنيد القار",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Daiya",
+    "nameAr": "الدعية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Dasma",
+    "nameAr": "الدسمة",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Dasman",
+    "nameAr": "دسمان",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Faiha",
+    "nameAr": "الفيحاء",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Jibla",
+    "nameAr": "جبلة",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Kaifan",
+    "nameAr": "كيفان",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Khaldiya",
+    "nameAr": "الخالدية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Kuwait City",
+    "nameAr": "مدينة الكويت",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Mansouriya",
+    "nameAr": "المنصورية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Mirqab",
+    "nameAr": "المرقاب",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Mubarekiya Camps and Collages",
+    "nameAr": "المباركية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Nuzha",
+    "nameAr": "النزهة",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Qadsiya",
+    "nameAr": "القادسية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Qortuba",
+    "nameAr": "قرطبة",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Rawda",
+    "nameAr": "الروضة",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Shamiya",
+    "nameAr": "الشامية",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Sharq",
+    "nameAr": "شرق",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Surra",
+    "nameAr": "السرة",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Yarmouk",
+    "nameAr": "اليرموك",
+    "zone": "1",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Al-Bidea",
+    "nameAr": "البدع",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Al-Siddeeq",
+    "nameAr": "الصديق",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Bayan",
+    "nameAr": "بيان",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Hateen",
+    "nameAr": "حطين",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Hawally",
+    "nameAr": "حولي",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Jabriya",
+    "nameAr": "الجابرية",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Maidan Hawally",
+    "nameAr": "ميدان حولي",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Mishref",
+    "nameAr": "مشرف",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Mubarak Al-Abdullah",
+    "nameAr": "مبارك العبدالله",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Rumaithiya",
+    "nameAr": "الرميثية",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Salam",
+    "nameAr": "السلام",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Salmiya",
+    "nameAr": "السالمية",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Salwa",
+    "nameAr": "سلوى",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Shaab",
+    "nameAr": "الشعب",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Shuhada",
+    "nameAr": "الشهداء",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Zahra",
+    "nameAr": "الزهراء",
+    "zone": "2",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Abu Al Hasaniya",
+    "nameAr": "أبو الحصانية",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Abu 'Fteira",
+    "nameAr": "أبو فطيرة",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Abu Halifa",
+    "nameAr": "أبو حليفة",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Ahmadi",
+    "nameAr": "الأحمدي",
+    "zone": "3",
+    "charge": "4.000 KWD"
+  },
+  {
+    "nameEn": "Al-Adan District",
+    "nameAr": "العدان",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Ali Sabah Al Salem",
+    "nameAr": "علي صباح السالم",
+    "zone": "3",
+    "charge": "4.000 KWD"
+  },
+  {
+    "nameEn": "Al-Qurain District",
+    "nameAr": "القرين",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Al-Qusour District",
+    "nameAr": "القصور",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Daher",
+    "nameAr": "الظهر",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Eqaila",
+    "nameAr": "العقيلة",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Fahad Al Ahmad",
+    "nameAr": "فهد الأحمد",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Fahaheel",
+    "nameAr": "الفحيحيل",
+    "zone": "3",
+    "charge": "4.000 KWD"
+  },
+  {
+    "nameEn": "Fintas",
+    "nameAr": "الفنطاس",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Fnaitees",
+    "nameAr": "فنيطيس",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Hadiya",
+    "nameAr": "هدية",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Jaber Al Ali",
+    "nameAr": "جابر العلي",
+    "zone": "3",
+    "charge": "4.000 KWD"
+  },
+  {
+    "nameEn": "Mahboula",
+    "nameAr": "المهبولة",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Mangaf",
+    "nameAr": "المنقف",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Masayel",
+    "nameAr": "المسايل",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Messila",
+    "nameAr": "المسيلة",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Mubarak Al-Kabeer",
+    "nameAr": "مبارك الكبير",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Riqqah District",
+    "nameAr": "الرقة",
+    "zone": "3",
+    "charge": "4.000 KWD"
+  },
+  {
+    "nameEn": "Sabah Al Nasser",
+    "nameAr": "صباح الناصر",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Sabah Al Salem",
+    "nameAr": "صباح السالم",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Subahiya",
+    "nameAr": "الصباحية",
+    "zone": "3",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Abdullah Al Mubarak Al Sabah",
+    "nameAr": "عبدالله المبارك الصباح",
+    "zone": "4",
+    "charge": "4.000 KWD"
+  },
+  {
+    "nameEn": "Abraq Khaitan",
+    "nameAr": "أبرق خيطان",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Al Farwaniyah",
+    "nameAr": "الفروانية",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Al-Dajeej",
+    "nameAr": "الضجيج",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Andalous",
+    "nameAr": "الأندلس",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Ardiya",
+    "nameAr": "العارضيه",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Firdous",
+    "nameAr": "الفردوس",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Granada",
+    "nameAr": "غرناطة",
+    "zone": "4",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Herafi Ardiya",
+    "nameAr": "العارضية الحرفية",
+    "zone": "4",
+    "charge": "4.000 KWD"
+  },
+  {
+    "nameEn": "Ishbiliya",
+    "nameAr": "أشبيلية",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Khaitan",
+    "nameAr": "خيطان",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Omariya",
+    "nameAr": "العمرية",
+    "zone": "4",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Sulaibikhat",
+    "nameAr": "الصليبخات",
+    "zone": "4",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Al Jahra",
+    "nameAr": "الجهراء",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Doha",
+    "nameAr": "الدوحة",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Jaber Al Ahmad",
+    "nameAr": "جابر الأحمد",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Naeem",
+    "nameAr": "النعيم",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Nahdha",
+    "nameAr": "النهضة",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Naseem",
+    "nameAr": "النسيم",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Oyoun",
+    "nameAr": "العيون",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Qairawan",
+    "nameAr": "القيروان",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Qasr",
+    "nameAr": "القصر",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Rabia",
+    "nameAr": "الرابية",
+    "zone": "5",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Rai",
+    "nameAr": "الري",
+    "zone": "5",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Rehab",
+    "nameAr": "الرحاب",
+    "zone": "5",
+    "charge": "2.000 KWD"
+  },
+  {
+    "nameEn": "Rigai",
+    "nameAr": "الرقعي",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Saad Al Abdullah",
+    "nameAr": "سعد العبدالله",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Taima'",
+    "nameAr": "تيماء",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Waha",
+    "nameAr": "الواحة",
+    "zone": "5",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Abbasiya",
+    "nameAr": "العباسية",
+    "zone": "6",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Al-Julaia'a",
+    "nameAr": "الجليعة",
+    "zone": "6",
+    "charge": "5.000 KWD"
+  },
+  {
+    "nameEn": "Amgarah Industrial Area",
+    "nameAr": "منطقة أمغرة الصناعية",
+    "zone": "6",
+    "charge": "9.000 KWD"
+  },
+  {
+    "nameEn": "Jeleeb Al-Shuyoukh",
+    "nameAr": "جليب الشيوخ",
+    "zone": "6",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Kuwait International Airport",
+    "nameAr": "مطار الكويت الدولي",
+    "zone": "6",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Sabah Al Ahmad",
+    "nameAr": "صباح الأحمد",
+    "zone": "6",
+    "charge": "8.000 KWD"
+  },
+  {
+    "nameEn": "Shuwaikh Administrative",
+    "nameAr": "شويخ الإدارية",
+    "zone": "6",
+    "charge": "3.000 KWD"
+  },
+  {
+    "nameEn": "Sulaibiya",
+    "nameAr": "الصليبية",
+    "zone": "6",
+    "charge": "5.000 KWD"
+  }
+]
