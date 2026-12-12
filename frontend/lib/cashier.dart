@@ -126,7 +126,9 @@ extension Cashier on AppState {
                     child: TextButton.icon(
                       onPressed: () => update(() => cartTab = 1),
                       icon: Badge(
-                        label: Text('${cart.length}'),
+                        label: Text(
+                          '${cart.length + (draftDelivery == null ? 0 : 1)}',
+                        ),
                         child: const Icon(
                           Icons.shopping_cart_outlined,
                           size: 17,
@@ -651,6 +653,75 @@ extension Cashier on AppState {
     return result;
   }
 
+  Widget deliveryCartRow() => Tooltip(
+    message: 'Edit delivery details',
+    child: Material(
+      key: const ValueKey('cart-delivery-fee'),
+      color: Colors.white,
+      child: InkWell(
+        onTap: busy ? null : editCheckoutDelivery,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: line)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Delivery fee',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      '${draftDelivery!['areaName']} · ${draftDelivery!['customerPhone']}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10, color: muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(
+                width: 75,
+                child: Text(
+                  '1',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11),
+                ),
+              ),
+              SizedBox(
+                width: 64,
+                child: Text(
+                  money(deliveryFee),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+              SizedBox(
+                width: 65,
+                child: Text(
+                  money(deliveryFee),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+              const SizedBox(
+                width: 22,
+                child: Icon(Icons.edit_outlined, size: 15, color: green),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget cartArea() => Container(
     margin: const EdgeInsets.fromLTRB(2, 5, 6, 5),
     decoration: BoxDecoration(
@@ -700,11 +771,12 @@ extension Cashier on AppState {
           ),
         ),
         Expanded(
-          child: cart.isEmpty
+          child: cart.isEmpty && draftDelivery == null
               ? empty('Cart is empty', icon: Icons.shopping_bag_outlined)
               : ListView.builder(
-                  itemCount: cart.length,
+                  itemCount: cart.length + (draftDelivery == null ? 0 : 1),
                   itemBuilder: (context, index) {
+                    if (index == cart.length) return deliveryCartRow();
                     final l = cart[index];
                     return Material(
                       color: selected == index
@@ -822,17 +894,6 @@ extension Cashier on AppState {
                   },
                 ),
         ),
-        if (draftDelivery != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            child: TextButton.icon(
-              onPressed: busy ? null : editCheckoutDelivery,
-              icon: const Icon(Icons.local_shipping_outlined, size: 18),
-              label: Text(
-                'Home delivery ${money(deliveryFee)} KWD · ${draftDelivery!['customerPhone']}',
-              ),
-            ),
-          ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: const BoxDecoration(
@@ -843,7 +904,7 @@ extension Cashier on AppState {
             children: [
               totalLabel('Disc.', actualDiscount, onTap: manualDiscount),
               totalLabel('Extra', extra, onTap: addExtra),
-              totalLabel('Sub', subtotal),
+              totalLabel('Sub', subtotal + deliveryFee),
               totalLabel('Tax 0%', 0),
               totalLabel('TOTAL', total, large: true),
             ],

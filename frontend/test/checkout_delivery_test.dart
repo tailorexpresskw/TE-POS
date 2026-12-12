@@ -204,6 +204,31 @@ void main() {
       expect(state.total, 4000);
       expect(state.extra, 0);
       expect(state.deliveryFee, 2000);
+      final deliveryRow = find.byKey(const ValueKey('cart-delivery-fee'));
+      expect(deliveryRow, findsOneWidget);
+      expect(
+        find.descendant(of: deliveryRow, matching: find.text('Delivery fee')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: deliveryRow, matching: find.text('1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: deliveryRow, matching: find.text('2.000')),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(
+          of: deliveryRow,
+          matching: find.textContaining('Test Area'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        state.cart.length,
+        1,
+      ); // Dispatch fee is displayed once without becoming tailor work.
       final amountField = find.widgetWithText(
         TextFormField,
         'Amount received (KWD)',
