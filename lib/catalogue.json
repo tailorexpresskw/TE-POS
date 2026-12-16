@@ -2418,6 +2418,36 @@
     "price": 0
   },
   {
+    "id": "dishdasha-tailoring",
+    "name": "Dishdasha Tailoring Express",
+    "nameAr": "تفصال دشداشة",
+    "category": "Tailoring",
+    "price": 0,
+    "measurementFields": [
+      {"id": "frontLength", "label": "Front length", "labelAr": "الطول الأمامي"},
+      {"id": "backLength", "label": "Back length", "labelAr": "الطول الخلفي"},
+      {"id": "shoulder", "label": "Shoulder", "labelAr": "الكتف"},
+      {"id": "chest", "label": "Chest", "labelAr": "الصدر"},
+      {"id": "chestHalf", "label": "Chest halfway", "labelAr": "نصف الصدر"},
+      {"id": "waist", "label": "Waist", "labelAr": "الخصر"},
+      {"id": "waistHalf", "label": "Waist halfway", "labelAr": "نصف الخصر"},
+      {"id": "hip", "label": "Hip", "labelAr": "الأرداف"},
+      {"id": "armhole", "label": "Armhole", "labelAr": "حفرة الإبط"},
+      {"id": "armholeHalf", "label": "Armhole halfway", "labelAr": "نصف حفرة الإبط"},
+      {"id": "neck", "label": "Neck", "labelAr": "الرقبة"},
+      {"id": "wrist", "label": "Wrist", "labelAr": "المعصم"},
+      {"id": "bottomWidth", "label": "Bottom width", "labelAr": "عرض الذيل"},
+      {"id": "pocketHeight", "label": "Pocket height", "labelAr": "ارتفاع الجيب"},
+      {"id": "elbow", "label": "Elbow", "labelAr": "المرفق"},
+      {"id": "collarLength", "label": "Collar length", "labelAr": "طول الياقة"},
+      {"id": "pocketWidth", "label": "Pocket width", "labelAr": "عرض الجيب"},
+      {"id": "pocketLength", "label": "Pocket length", "labelAr": "طول الجيب"},
+      {"id": "sleeveLength", "label": "Sleeve length", "labelAr": "طول الكم"},
+      {"id": "cuffLength", "label": "Cuff length", "labelAr": "طول الكفة"},
+      {"id": "cuffWidth", "label": "Cuff width", "labelAr": "عرض الكفة"}
+    ]
+  },
+  {
     "id": "1350",
     "name": "Other- Tailoring",
     "category": "Tailoring",

@@ -121,3 +121,46 @@ test('concurrent partial refunds preserve discount rounding and never return mor
     assert.equal(remaining.adjustment.total,1000);assert.equal(remaining.refunded_total,3000);assert.equal(remaining.paid,0);
   }finally{await app.close();}
 });
+
+test('dishdasha measurements survive held-order conversion and reach the assigned tailor', async () => {
+  const {app,call,invoice,detail,members} = await fixture();
+  try {
+    const {catalogue} = await call('boot','reception');
+    const product = catalogue.find(item => item.id === 'dishdasha-tailoring');
+    assert.equal(product.measurementFields.length, 21);
+    const measurements = {
+      frontLength:'56.5', backLength:'59', shoulder:'20.5', chest:'29.5',
+      chestHalf:'14.75', waist:'29.5', waistHalf:'14.5', hip:'30.5',
+      armhole:'22', armholeHalf:'11', neck:'20', wrist:'7.5', bottomWidth:'17',
+      pocketHeight:'13', elbow:'8.5', collarLength:'21', pocketWidth:'5.2',
+      pocketLength:'5.5', sleeveLength:'24.2', cuffLength:'4', cuffWidth:'7.5',
+    };
+    const tailoring = {
+      measurements, sleeveStyle:'Classic', penPocket:'no', customerAgreed:true,
+      instructions:'Use white thread.',
+    };
+    const line = {id:product.id, qty:2, price:10000, tailoring};
+    const invalid = {...line, tailoring:{...tailoring, measurements:{waistHalf:'-14.5'}}};
+    await call('orders','reception',invoice({lines:[invalid]}),400);
+    const held = await call('orders','reception',invoice({kind:'held',lines:[line]}));
+    const {order} = await call('orders/'+held.id,'reception');
+    assert.deepEqual(order.lines[0].tailoring, tailoring);
+    const sale = await call('orders','reception',invoice({
+      sourceId:held.id, sourceVersion:held.version, tailorId:members.tailora,
+      lines:order.lines, payments:[{amount:20000,method:'K-NET'}],
+    }));
+    assert.equal(sale.lines.length, 1);
+    assert.equal(sale.total, 20000);
+    assert.deepEqual(sale.lines[0].tailoring, tailoring);
+    const notes = sale.lines[0].note;
+    for (const {id,label} of product.measurementFields) {
+      assert.ok(notes.includes(label + ': ' + measurements[id] + '"'));
+    }
+    assert.match(notes, /Sleeve style: Classic\nPen pocket: No\nCustomer agreed to the measurements\nUse white thread\./);
+    const {job} = await detail(sale.id,'tailora');
+    assert.equal(job.tasks[0].note, notes);
+    assert.equal(job.tasks[0].quantity, 2);
+  } finally {
+    await app.close();
+  }
+});

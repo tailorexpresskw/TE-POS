@@ -49,6 +49,7 @@ const arabicCategories = {
   'Hijab/ Scarf': 'الحجاب',
 };
 String arabicService(Json item) {
+  if (item['nameAr'] case final String name) return name;
   final n = (item['name'] as String).toLowerCase();
   final c = arabicCategories[item['category']] ?? '';
   final String service;
@@ -488,10 +489,14 @@ extension Cashier on AppState {
         return;
       }
     }
-    final i = cart.indexWhere(
-      (l) =>
-          l['id'] == p['id'] && l['price'] == price && (l['note'] ?? '') == '',
-    );
+    final i = p['measurementFields'] == null
+        ? cart.indexWhere(
+            (l) =>
+                l['id'] == p['id'] &&
+                l['price'] == price &&
+                (l['note'] ?? '') == '',
+          )
+        : -1;
     if (i >= 0 && cart[i]['qty'] >= 999) {
       notice('Maximum quantity is 999 per service line.', error: true);
       return;
@@ -528,7 +533,13 @@ extension Cashier on AppState {
   Future<Json?> serviceDetails(Json product, {required Json existing}) async {
     final qty = TextEditingController(text: '${existing['qty']}');
     final price = TextEditingController(text: money(existing['price']));
-    final instructions = TextEditingController(text: existing['note'] ?? '');
+    final measurementFields = AppState.maps(product['measurementFields']);
+    final hasMeasurements = measurementFields.isNotEmpty;
+    final tailoring = Json.from(existing['tailoring'] as Map? ?? {});
+    final details = <String, dynamic>{'measurements': <String, String>{}};
+    final instructions = TextEditingController(
+      text: tailoring['instructions'] ?? existing['note'] ?? '',
+    );
     final editablePrice = isManager || product['price'] == 0;
     final key = GlobalKey<FormState>();
     final result = await showDialog<Json>(
@@ -536,7 +547,7 @@ extension Cashier on AppState {
       builder: (ctx) => Dialog(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: 500,
+            maxWidth: hasMeasurements ? 620 : 500,
             maxHeight: MediaQuery.sizeOf(ctx).height - 60,
           ),
           child: Column(
@@ -557,17 +568,19 @@ extension Cashier on AppState {
                           style: const TextStyle(color: muted),
                         ),
                         const SizedBox(height: 16),
-                        TextFormField(
-                          controller: instructions,
-                          minLines: 3,
-                          maxLines: 5,
-                          maxLength: 1000,
-                          decoration: const InputDecoration(
-                            labelText: 'Service notes / measurements',
-                            hintText: 'Instructions for this garment only',
+                        if (!hasMeasurements) ...[
+                          TextFormField(
+                            controller: instructions,
+                            minLines: 3,
+                            maxLines: 5,
+                            maxLength: 1000,
+                            decoration: const InputDecoration(
+                              labelText: 'Service notes / measurements',
+                              hintText: 'Instructions for this garment only',
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 18),
+                          const SizedBox(height: 18),
+                        ],
                         Row(
                           children: [
                             Expanded(
@@ -612,6 +625,23 @@ extension Cashier on AppState {
                             ),
                           ],
                         ),
+                        if (hasMeasurements) ...[
+                          _DishdashaMeasurements(
+                            fields: measurementFields,
+                            existing: tailoring,
+                            details: details,
+                          ),
+                          TextFormField(
+                            controller: instructions,
+                            minLines: 2,
+                            maxLines: 5,
+                            maxLength: 1000,
+                            decoration: const InputDecoration(
+                              labelText: 'Tailoring notes',
+                              hintText: 'Instructions for this garment only',
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -631,13 +661,21 @@ extension Cashier on AppState {
                     const SizedBox(width: 10),
                     FilledButton(
                       onPressed: () {
-                        if (key.currentState!.validate()) {
-                          Navigator.pop(ctx, <String, dynamic>{
-                            'qty': int.parse(qty.text),
-                            'price': parseMoney(price.text),
-                            'note': instructions.text.trim(),
-                          });
-                        }
+                        final form = key.currentState!;
+                        if (!form.validate()) return;
+                        form.save();
+                        Navigator.pop(ctx, <String, dynamic>{
+                          'qty': int.parse(qty.text),
+                          'price': parseMoney(price.text),
+                          'note': hasMeasurements
+                              ? ''
+                              : instructions.text.trim(),
+                          if (hasMeasurements)
+                            'tailoring': {
+                              ...details,
+                              'instructions': instructions.text.trim(),
+                            },
+                        });
                       },
                       child: const Text('Save service'),
                     ),
@@ -819,6 +857,15 @@ extension Cashier on AppState {
                       );
                     }
                     final l = cart[index];
+                    final measurements =
+                        l['tailoring']?['measurements'] as Map?;
+                    final description = measurements?.isNotEmpty == true
+                        ? 'Measurements entered'
+                        : l['measurementFields'] != null
+                        ? 'Enter measurements'
+                        : (l['note'] ?? '').toString().isNotEmpty
+                        ? l['note']
+                        : '${l['id']}';
                     return Material(
                       color: selected == index
                           ? const Color(0xffeff8f2)
@@ -856,9 +903,7 @@ extension Cashier on AppState {
                                           ),
                                         ),
                                       Text(
-                                        l['note'].toString().isEmpty
-                                            ? '${l['id']}'
-                                            : l['note'],
+                                        description,
                                         maxLines: 2,
                                         style: const TextStyle(
                                           fontSize: 10,
@@ -940,8 +985,10 @@ extension Cashier on AppState {
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: line)),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 6,
+            runSpacing: 8,
             children: [
               totalLabel('Disc.', actualDiscount, onTap: manualDiscount),
               totalLabel('Extra', extra, onTap: addExtra),

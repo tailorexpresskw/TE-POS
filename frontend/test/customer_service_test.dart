@@ -47,6 +47,22 @@ void main() {
                   'price': 2000,
                   'active': 1,
                 },
+                {
+                  'id': 'dishdasha-tailoring',
+                  'name': 'Dishdasha Tailoring Express',
+                  'nameAr': 'تفصال دشداشة',
+                  'category': 'Tailoring',
+                  'price': 10000,
+                  'active': 1,
+                  'measurementFields': [
+                    {'id': 'waist', 'label': 'Waist', 'labelAr': 'الخصر'},
+                    {
+                      'id': 'waistHalf',
+                      'label': 'Waist halfway',
+                      'labelAr': 'نصف الخصر',
+                    },
+                  ],
+                },
               ],
               'staff': [],
               'methods': ['Cash'],
@@ -185,6 +201,39 @@ void main() {
         await tester.tap(find.text('Save service'));
         await tester.pumpAndSettle();
         expect(state.cart.first['note'], 'First skirt: 91 cm');
+
+        final dishdasha = state.catalogue.last;
+        await state.addItem(dishdasha);
+        await state.addItem(dishdasha);
+        await tester.pumpAndSettle();
+        expect(state.cart.where((l) => l['id'] == dishdasha['id']).length, 2);
+        final row = find.text('Dishdasha Tailoring Express').last;
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final waist = find.widgetWithText(TextFormField, 'Waist');
+        final halfway = find.widgetWithText(TextFormField, 'Waist halfway');
+        await tester.ensureVisible(waist);
+        await tester.enterText(waist, '٢٩٫٥');
+        await tester.ensureVisible(halfway);
+        await tester.enterText(halfway, '14.5');
+        final agreed = find.text('Customer agreed to the measurements');
+        await tester.ensureVisible(agreed);
+        await tester.tap(agreed);
+        await tester.tap(find.text('Save service'));
+        await tester.pumpAndSettle();
+
+        expect(state.cart.last['tailoring']['measurements'], {
+          'waist': '29.5',
+          'waistHalf': '14.5',
+        });
+        expect(state.cart.last['tailoring']['customerAgreed'], isTrue);
+        expect(state.cart[state.cart.length - 2]['tailoring'], isNull);
+        await tester.tap(find.text('Measurements entered'));
+        await tester.pumpAndSettle();
+        expect(find.text('14.5'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 2));

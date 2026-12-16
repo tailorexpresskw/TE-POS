@@ -9,6 +9,7 @@ import 'whatsapp.dart';
 import 'invoice.dart';
 import 'browser.dart' as browser;
 part 'cashier.dart';
+part 'dishdasha.dart';
 part 'customers.dart';
 part 'records.dart';
 part 'management.dart';

@@ -41,4 +41,42 @@ void main() {
     expect(mobile, isNot(contains('Private Tailor')));
     expect(mobile, contains('3.000'));
   });
+
+  test('dishdasha measurements print on the receipt and work slip', () {
+    const notes =
+        'Front length: 56.5"\nWaist: 29.5"\nWaist halfway: 14.5"\n'
+        'Cuff width: 7.5"\nPen pocket: No';
+    final order = {
+      'bill': 'AV-TEST',
+      'kind': 'sale',
+      'status': 'Ongoing',
+      'total': 20000,
+      'subtotal': 20000,
+      'paid': 20000,
+      'lines': [
+        {
+          'name': 'Dishdasha Tailoring Express',
+          'qty': 2,
+          'price': 10000,
+          'note': notes,
+        },
+      ],
+    };
+    final receipt = invoiceHtml(order, 'Aventura');
+    final slips = workSlipsHtml(order, [
+      {
+        'name': 'Dishdasha Tailoring Express',
+        'quantity': 2,
+        'status': 'Pending',
+        'note': notes,
+      },
+    ], 'Aventura');
+
+    const printed =
+        'Front length: 56.5&quot;\nWaist: 29.5&quot;\nWaist halfway: 14.5&quot;\n'
+        'Cuff width: 7.5&quot;\nPen pocket: No';
+    expect(receipt, contains(printed));
+    expect(slips, contains(printed));
+    expect(receipt, contains('20.000'));
+  });
 }
