@@ -76,6 +76,98 @@ extension ServiceOperations on AppState {
     );
   }
 
+  Widget workStatusActions(
+    Json order,
+    List<Json> tasks,
+    Future<void> Function() onSaved,
+  ) {
+    if (!canSetWorkStatus ||
+        [
+          'Voided',
+          'Refunded',
+          'Delivered',
+          'Closed',
+        ].contains(order['status'])) {
+      return const SizedBox.shrink();
+    }
+    final assigned = tasks.where((t) => t['tailor_id'] != null);
+    final canStart = assigned.any(
+      (t) => ['Pending', 'On Hold'].contains(t['status']),
+    );
+    final canFinish = assigned.any(
+      (t) => !['Completed', 'Cancelled'].contains(t['status']),
+    );
+    if (!canStart && !canFinish) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (canStart)
+          OutlinedButton.icon(
+            onPressed: () =>
+                setWorkStatus(order, action: 'start', onSaved: onSaved),
+            icon: const Icon(Icons.play_arrow_outlined, size: 18),
+            label: const Text('In progress'),
+          ),
+        if (canFinish)
+          FilledButton.tonalIcon(
+            onPressed: () =>
+                setWorkStatus(order, action: 'ready', onSaved: onSaved),
+            icon: const Icon(Icons.check_circle_outline, size: 18),
+            label: const Text('Ready'),
+          ),
+      ],
+    );
+  }
+
+  Future<void> setWorkStatus(
+    Json order, {
+    required String action,
+    required Future<void> Function() onSaved,
+  }) async {
+    try {
+      final current = Json.from(
+        (await Api.get('tracking/${order['id']}'))['job'],
+      );
+      final ready = action == 'ready';
+      final eligible = AppState.maps(current['tasks'])
+          .where(
+            (task) =>
+                task['tailor_id'] != null &&
+                (ready
+                    ? !['Completed', 'Cancelled'].contains(task['status'])
+                    : ['Pending', 'On Hold'].contains(task['status'])),
+          )
+          .toList();
+      final ids = await chooseServiceTasks(
+        eligible,
+        title: ready ? 'Mark services ready' : 'Start services',
+      );
+      if (ids == null) return;
+      if (ready &&
+          !await confirm(
+            'Mark ready?',
+            'Confirm you checked the finished services.',
+          )) {
+        return;
+      }
+      var saved = false;
+      await run(() async {
+        await Api.post('tracking/${order['id']}', {
+          'action': action,
+          'version': current['version'],
+          'taskIds': ids,
+        });
+        saved = true;
+        await loadData();
+        notice(ready ? 'Services marked ready.' : 'Services in progress.');
+      });
+      if (saved && mounted) await onSaved();
+    } catch (e) {
+      notice(e, error: true);
+    }
+  }
+
   Future<void> reviewService(Json invoice, Json task) async {
     final result = await form(
       'Reception check',
@@ -188,13 +280,11 @@ extension ServiceOperations on AppState {
             style: const TextStyle(fontSize: 20),
           ),
           Text('${branchLabel(job['branch'])} · ${job['job_status']}'),
-          if (canReviewWork)
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Text(
-                'Finished services stay awaiting review until Reception checks them.',
-              ),
-            ),
+          const SizedBox(height: 8),
+          workStatusActions(job, tasks, () async {
+            Navigator.pop(context);
+            await jobDetail(job);
+          }),
           ...tasks.map(
             (task) => Container(
               margin: const EdgeInsets.only(top: 14),
@@ -329,27 +419,33 @@ extension ServiceOperations on AppState {
     );
   }
 
-  Future<void> adjustmentAction(Json invoice, String action) async {
+  Future<void> adjustmentAction(
+    Json invoice,
+    String action, {
+    bool deliveryOnly = false,
+  }) async {
     final detail = Json.from(await Api.get('orders/${invoice['id']}')),
         order = Json.from(detail['order']);
     Json? values;
     if (action == 'charge') {
       values = await form(
-        'Add delivery / extra charge',
+        deliveryOnly ? 'Add delivery invoice' : 'Add delivery / extra charge',
         [
-          const Field(
-            'chargeKind',
-            'Charge type',
-            options: ['Delivery', 'Other extra charge'],
-            initial: 'Delivery',
-            required: true,
-          ),
-          const Field(
-            'name',
-            'Description',
-            initial: 'Delivery fee',
-            required: true,
-          ),
+          if (!deliveryOnly)
+            const Field(
+              'chargeKind',
+              'Charge type',
+              options: ['Delivery', 'Other extra charge'],
+              initial: 'Delivery',
+              required: true,
+            ),
+          if (!deliveryOnly)
+            const Field(
+              'name',
+              'Description',
+              initial: 'Delivery fee',
+              required: true,
+            ),
           const Field('amount', 'Amount (KWD)', number: true, required: true),
           const Field(
             'paid',
@@ -370,9 +466,11 @@ extension ServiceOperations on AppState {
             'Creates a separate numbered sub-invoice linked to this invoice. Record payments already received.',
       );
       if (values != null) {
-        values['chargeKind'] = values['chargeKind'] == 'Delivery'
+        values['chargeKind'] =
+            deliveryOnly || values['chargeKind'] == 'Delivery'
             ? 'delivery'
             : 'extra';
+        if (deliveryOnly) values['name'] = 'Delivery fee';
         try {
           values['amount'] = parseMoney(values['amount']);
           values['paid'] = parseMoney(values['paid']);
@@ -436,7 +534,13 @@ extension ServiceOperations on AppState {
         document = Json.from(result['adjustment']);
       }
     });
-    if (document != null) await receipt(document!);
+    if (document != null) {
+      if (deliveryOnly) {
+        await customerDelivery(document!, openEditor: true);
+      } else {
+        await receipt(document!);
+      }
+    }
   }
 
   Future<Json?> selectRefund(Json order, List<Json> options) async {

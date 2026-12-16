@@ -277,8 +277,8 @@ extension Cashier on AppState {
                 ),
                 IconButton(
                   tooltip: draftDelivery == null
-                      ? 'Home delivery: add address and phone'
-                      : 'Home delivery: edit address and phone',
+                      ? 'Add delivery address'
+                      : 'Edit delivery address',
                   onPressed: busy ? null : editCheckoutDelivery,
                   icon: Icon(
                     Icons.local_shipping_outlined,
@@ -1526,13 +1526,13 @@ extension Cashier on AppState {
                             ),
                             label: Text(
                               draftDelivery == null
-                                  ? 'Add home delivery'
-                                  : 'Edit home delivery · ${money(deliveryFee)} KWD',
+                                  ? 'Add delivery address'
+                                  : 'Edit delivery address · ${money(deliveryFee)} KWD',
                             ),
                           ),
                           if (draftDelivery != null)
                             Text(
-                              '${draftDelivery!['customerPhone']}\n${draftDelivery!['address']}\nSaved with this invoice. Reception approves dispatch after checking the work.',
+                              '${draftDelivery!['customerPhone']}\n${draftDelivery!['address']}',
                             ),
                           TextButton.icon(
                             onPressed: () async {

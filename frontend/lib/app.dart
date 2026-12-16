@@ -172,6 +172,7 @@ class AppState extends State<PosApp> {
   bool get canApproveDelivery =>
       isAdmin ||
       ['supervisor', 'reception', 'cashier'].contains(member['role']);
+  bool get canSetWorkStatus => canApproveDelivery;
   bool canOperate(String action) =>
       isAdmin ||
       (!isTailor && (member['permissions'] as Map? ?? {})[action] == true);

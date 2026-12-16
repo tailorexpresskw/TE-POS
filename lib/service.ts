@@ -7,7 +7,7 @@ import {createAdjustments} from './adjustments.ts';
 import type {Database, DocumentStore, Row} from './storage.ts';
 
 type ShiftControls={branch:(member:Row,branch:string,request?:Request)=>void;read:(member:Row,id:string)=>Row;write:(member:Row,id:string,body:Row)=>Row;alerts:(member:Row,url:URL)=>Row;inbox:(member:Row)=>{items:Row[];unread:number};mark:(member:Row,id:string)=>Row};
-type DeliveryControls={configured:boolean;config:(member:Row)=>Promise<Row>;saveConfig:(member:Row,body:Row)=>Promise<Row>;options:(sale:Row)=>Promise<Row>;checkoutOptions:(branch:string)=>Promise<Row>;checkout:(member:Row,branch:string,input:Row)=>Promise<Row>;read:(sale:Row)=>Row|null;write:(member:Row,sale:Row,body:Row)=>Promise<Row>};
+type DeliveryControls={configured:boolean;storageDeliveriesUrl:string;config:(member:Row)=>Promise<Row>;saveConfig:(member:Row,body:Row)=>Promise<Row>;options:(sale:Row)=>Promise<Row>;checkoutOptions:(branch:string)=>Promise<Row>;checkout:(member:Row,branch:string,input:Row)=>Promise<Row>;read:(sale:Row)=>Row|null;write:(member:Row,sale:Row,body:Row)=>Promise<Row>};
 type HomeServiceControls={prices:()=>Promise<Row>;quote:(input:Row)=>Promise<Row>};
 export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; setPassword:(id:string,password:string)=>Promise<void>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls;homeService?:HomeServiceControls}) {
 const now=()=>new Date().toISOString();
@@ -83,7 +83,7 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
       const branch=text(url.searchParams.get('branch'),100);await branchAccess(member,branch);
       const customer=await first('SELECT * FROM customers WHERE id=?',text(path[1],100));check(customer,'Customer not found.',404);
       const summary=await first("SELECT COUNT(*) bills,COALESCE(SUM(total-refunded_total),0) total,COALESCE(SUM(paid),0) paid,COALESCE(SUM(total-refunded_total-paid),0) due,MIN(created_at) first_bill,MAX(created_at) last_bill FROM orders WHERE customer_id=? AND branch=? AND kind='sale' AND status NOT IN ('Voided','Refunded')",customer.id,branch);
-      const history=await all("SELECT id,bill,branch,total,paid,status,created_at FROM orders WHERE customer_id=? AND branch=? AND kind='sale' ORDER BY created_at DESC LIMIT 100",customer.id,branch);
+      const history=await all("SELECT id,bill,branch,total,paid,status,created_at,parent_order_id,document_type,charge_kind FROM orders WHERE customer_id=? AND branch=? AND kind='sale' ORDER BY created_at DESC LIMIT 100",customer.id,branch);
       return {customer,summary,history};
     }
     const q=text(url.searchParams.get('q'),100); if(!q) return [];
@@ -99,7 +99,7 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
   if(path[0]==='orders' && path[1]) {
     const sale=await order(member,path[1]);
     if(path[2]==='delivery-options'){check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.options(sale);}
-    if(path[2]==='delivery'){return {delivery:runtime.deliveries?.read(sale)??null,configured:runtime.deliveries?.configured??false};}
+    if(path[2]==='delivery'){return {delivery:runtime.deliveries?.read(sale)??null,configured:runtime.deliveries?.configured??false,storageUrl:runtime.deliveries?.storageDeliveriesUrl??''};}
     const parent=sale.parent_order_id?await first('SELECT id,bill FROM orders WHERE id=?',sale.parent_order_id):null;
     if(path[2]==='customer-status'){
       const work=await tracking.tasks(sale);

@@ -1,6 +1,51 @@
 part of 'app.dart';
 
 extension Records on AppState {
+  Widget invoiceLink(Json order, {VoidCallback? onPressed}) => TextButton(
+    onPressed: onPressed ?? () => isTailor ? jobDetail(order) : receipt(order),
+    style: TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      minimumSize: Size.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      alignment: AlignmentDirectional.centerStart,
+    ),
+    child: Text(
+      '${order['bill']}',
+      style: const TextStyle(
+        fontWeight: FontWeight.w600,
+        decoration: TextDecoration.underline,
+      ),
+    ),
+  );
+
+  Map<dynamic, List<Json>> linkedDeliveryBills(List<Json> orders) {
+    final grouped = <dynamic, List<Json>>{};
+    for (final order in orders) {
+      if (order['parent_order_id'] != null &&
+          order['charge_kind'] == 'delivery') {
+        grouped.putIfAbsent(order['parent_order_id'], () => []).add(order);
+      }
+    }
+    return grouped;
+  }
+
+  Future<void> openLinkedInvoice(BuildContext dialog, Json invoice) async {
+    Navigator.pop(dialog);
+    await receipt(invoice);
+  }
+
+  Widget linkedInvoiceTile(BuildContext dialog, Json document) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    dense: true,
+    leading: const Icon(Icons.receipt_long_outlined, size: 19),
+    title: Text(document['bill']),
+    subtitle: Text(
+      '${documentLabel(document)} · ${money(document['total'])} KWD',
+    ),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => openLinkedInvoice(dialog, document),
+  );
+
   Widget rangeButton() => OutlinedButton.icon(
     onPressed: busy ? null : chooseDates,
     icon: const Icon(Icons.calendar_today_outlined, size: 15),
@@ -262,9 +307,14 @@ extension Records on AppState {
     final available = quotations
         ? orders.where((o) => o['kind'] == 'quotation').toList()
         : sales;
+    final linkedDeliveries = linkedDeliveryBills(available);
+    final availableIds = available.map((o) => o['id']).toSet();
+    final query = saleSearch.toLowerCase();
     final filtered = available
         .where(
           (o) =>
+              !(o['charge_kind'] == 'delivery' &&
+                  availableIds.contains(o['parent_order_id'])) &&
               (saleStatus == 'All' || o['status'] == saleStatus) &&
               (payFilter == 'All' ||
                   (payFilter == 'Paid'
@@ -272,9 +322,9 @@ extension Records on AppState {
                       : payFilter == 'Unpaid'
                       ? o['paid'] == 0
                       : o['paid'] > 0 && o['paid'] < o['total'])) &&
-              '${o['bill']} ${o['customer_name']} ${o['phone']} ${o['cashier']}'
+              '${o['bill']} ${o['customer_name']} ${o['phone']} ${o['cashier']} ${(linkedDeliveries[o['id']] ?? []).map((d) => d['bill']).join(' ')}'
                   .toLowerCase()
-                  .contains(saleSearch.toLowerCase()),
+                  .contains(query),
         )
         .toList();
     return SingleChildScrollView(
@@ -814,17 +864,35 @@ extension Records on AppState {
       bool assigning = false;
       final ps = AppState.maps(detail['payments']);
       final files = AppState.maps(detail['attachments']);
+      final parent = detail['parent'] is Map
+          ? Json.from(detail['parent'])
+          : null;
       final related = AppState.maps(detail['related']);
+      final deliveries = related
+          .where((d) => d['charge_kind'] == 'delivery')
+          .toList();
+      final otherDocuments = related
+          .where((d) => d['charge_kind'] != 'delivery')
+          .toList();
       var work = AppState.maps(detail['tasks']);
       final lines = AppState.maps(o['lines']);
       final branchTitle =
           branches.where((b) => b['id'] == o['branch']).firstOrNull?['name'] ??
           o['branch'];
-      String html({bool mobile = false}) => invoiceHtml(
+      String html({bool mobile = false, bool signature = false}) => invoiceHtml(
         {
           ...o,
           'lines': lines
-              .map((l) => {...l, 'arabic': arabicService(l)})
+              .map(
+                (l) => {
+                  ...l,
+                  'arabic': arabicService(l),
+                  if (l['tailoring'] is Map)
+                    'measurementFields': catalogue
+                        .where((item) => item['id'] == l['id'])
+                        .firstOrNull?['measurementFields'],
+                },
+              )
               .toList(),
           'tailor_name':
               o['tailor_name'] ??
@@ -833,6 +901,7 @@ extension Records on AppState {
         branchTitle,
         payments: ps,
         mobile: mobile,
+        signature: signature,
         fontBase: Api.uri(
           'boot',
         ).resolve('/pos/assets/assets/fonts').toString(),
@@ -849,14 +918,69 @@ extension Records on AppState {
               ),
               Text(branchTitle),
               Text(documentLabel(o)),
-              if ((o['parent_bill'] ?? '') != '')
-                Text('Original invoice: ${o['parent_bill']}'),
+              if (parent != null)
+                Row(
+                  children: [
+                    const Text('Main invoice  '),
+                    Flexible(
+                      child: invoiceLink(
+                        parent,
+                        onPressed: () =>
+                            openLinkedInvoice(dialogContext, parent),
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 15),
               Text('${o['customer_name']} · ${o['phone']}'),
+              if ((o['cashier'] ?? '') != '')
+                Text('Created by · ${o['cashier']}'),
+              if (work.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Work · ${o['job_status'] == 'Completed' ? 'Ready' : o['job_status']}',
+                ),
+                for (final task in work.where(
+                  (t) => t['status'] != 'Cancelled' && t['is_latest'] != false,
+                ))
+                  Text(
+                    '${task['name']} · ${task['tailor_name'] ?? 'Unassigned'}',
+                  ),
+                workStatusActions(o, work, () async {
+                  if (!dialogContext.mounted) return;
+                  final fresh = Json.from(await Api.get('orders/${o['id']}'));
+                  if (!dialogContext.mounted) return;
+                  refresh(() {
+                    o = Json.from(fresh['order']);
+                    work = AppState.maps(fresh['tasks']);
+                  });
+                }),
+              ],
               Text(
                 displayDate(o['created_at']),
                 style: const TextStyle(color: muted),
               ),
+              if (o['kind'] == 'sale' &&
+                  ((o['document_type'] ?? 'invoice') == 'invoice' ||
+                      o['charge_kind'] == 'delivery'))
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(dialogContext);
+                    await customerDelivery(
+                      o,
+                      openEditor: o['charge_kind'] == 'delivery',
+                    );
+                  },
+                  icon: const Icon(Icons.local_shipping_outlined, size: 17),
+                  label: const Text('Delivery'),
+                ),
+              if (deliveries.isNotEmpty) ...[
+                const Text(
+                  'Delivery invoices',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                ...deliveries.map((d) => linkedInvoiceTile(dialogContext, d)),
+              ],
               const Divider(height: 30),
               ...lines.map(
                 (l) => Padding(
@@ -892,13 +1016,7 @@ extension Records on AppState {
                 Text(
                   'Home delivery included: ${money(o['delivery_fee'] ?? 0)} KWD',
                 ),
-                Text(
-                  'Delivery phone: ${o['phone']}\nDelivery address: ${o['address']}',
-                ),
-                const Text(
-                  'Approve dispatch in Customer home delivery after Reception checks the work.',
-                  style: TextStyle(color: muted, fontSize: 12),
-                ),
+                Text('${o['phone']}\n${o['address']}'),
               ],
               if ((o['refunded_total'] ?? 0) > 0)
                 Text(
@@ -927,24 +1045,6 @@ extension Records on AppState {
               ),
               const SizedBox(height: 20),
               if (o['kind'] == 'sale' &&
-                  ((o['document_type'] ?? 'invoice') == 'invoice' ||
-                      o['charge_kind'] == 'delivery'))
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(dialogContext);
-                    await customerDelivery(
-                      o,
-                      openEditor: o['charge_kind'] == 'delivery',
-                    );
-                  },
-                  icon: const Icon(Icons.home_outlined, size: 17),
-                  label: Text(
-                    o['charge_kind'] == 'delivery'
-                        ? 'Send delivery request'
-                        : 'Customer home delivery',
-                  ),
-                ),
-              if (o['kind'] == 'sale' &&
                   (o['document_type'] ?? 'invoice') == 'invoice' &&
                   !['Voided', 'Refunded'].contains(o['status'])) ...[
                 OutlinedButton.icon(
@@ -953,10 +1053,7 @@ extension Records on AppState {
                     await adjustmentAction(o, 'charge');
                   },
                   icon: const Icon(Icons.local_shipping_outlined, size: 17),
-                  label: const Text('Add delivery / extra charge'),
-                ),
-                Text(
-                  'Tailor: ${o['tailor_name'] ?? tailorLabel(o['tailor_id'], fallback: 'Unassigned')}',
+                  label: const Text('Add charge'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () async {
@@ -964,11 +1061,7 @@ extension Records on AppState {
                     await jobDetail(o);
                   },
                   icon: const Icon(Icons.fact_check_outlined, size: 17),
-                  label: const Text('Service tracking / reception check'),
-                ),
-                const Text(
-                  'Assign a tailor now, or leave unassigned and assign later from your dashboard.',
-                  style: TextStyle(color: muted, fontSize: 11),
+                  label: const Text('Work details'),
                 ),
                 TextButton.icon(
                   onPressed: assigning
@@ -1009,44 +1102,90 @@ extension Records on AppState {
                 ),
                 const SizedBox(height: 10),
               ],
-              if (related.isNotEmpty) ...[
+              if (o['charge_kind'] == 'delivery' &&
+                  !['Voided', 'Refunded'].contains(o['status']))
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: PopupMenuButton<String>(
+                    tooltip: 'Delivery invoice actions',
+                    onSelected: (action) async {
+                      Navigator.pop(dialogContext);
+                      await saleAction(o, action);
+                    },
+                    itemBuilder: (_) => [
+                      if (o['paid'] < invoiceNet(o))
+                        const PopupMenuItem(
+                          value: 'payment',
+                          child: Text('Receive payment'),
+                        ),
+                      const PopupMenuItem(
+                        value: 'staff',
+                        child: Text('Change staff'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'status',
+                        child: Text('Change status'),
+                      ),
+                      if (isManager)
+                        const PopupMenuItem(
+                          value: 'method',
+                          child: Text('Change payment method'),
+                        ),
+                      if (canOperate('refund'))
+                        const PopupMenuItem(
+                          value: 'refund',
+                          child: Text('Refund invoice'),
+                        ),
+                      if (canOperate('cancel'))
+                        const PopupMenuItem(
+                          value: 'cancel',
+                          child: Text('Cancel invoice'),
+                        ),
+                    ],
+                  ),
+                ),
+              if (otherDocuments.isNotEmpty) ...[
                 const Text(
                   'Linked documents',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
-                ...related.map(
-                  (document) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(document['bill']),
-                    subtitle: Text(
-                      '${document['document_type']} · ${money(document['total'])} KWD',
-                    ),
-                    trailing: const Icon(Icons.open_in_new, size: 17),
-                    onTap: () async {
-                      Navigator.pop(dialogContext);
-                      await receipt(document);
-                    },
-                  ),
+                ...otherDocuments.map(
+                  (d) => linkedInvoiceTile(dialogContext, d),
                 ),
               ],
-              OutlinedButton.icon(
-                onPressed: assigning ? null : () => shareInvoice(o),
-                icon: const Icon(Icons.chat_outlined, size: 17),
-                label: const Text('WhatsApp invoice'),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: assigning
-                    ? null
-                    : () => browser.printHtml(html(mobile: true)),
-                icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
-                label: const Text('WhatsApp PDF / mobile layout'),
-              ),
-              const SizedBox(height: 10),
-              FilledButton.icon(
-                onPressed: assigning ? null : () => browser.printHtml(html()),
-                icon: const Icon(Icons.print_outlined),
-                label: const Text('Print receipt / Save PDF'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'WhatsApp invoice',
+                    onPressed: assigning ? null : () => shareInvoice(o),
+                    icon: const Icon(Icons.chat_outlined),
+                  ),
+                  IconButton(
+                    tooltip: 'WhatsApp PDF / mobile layout',
+                    onPressed: assigning
+                        ? null
+                        : () => browser.printHtml(html(mobile: true)),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                  ),
+                  if ((o['document_type'] ?? 'invoice') == 'invoice')
+                    OutlinedButton.icon(
+                      onPressed: assigning
+                          ? null
+                          : () => browser.printHtml(html(signature: true)),
+                      icon: const Icon(Icons.draw_outlined, size: 18),
+                      label: const Text('Print for signature'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: assigning
+                        ? null
+                        : () => browser.printHtml(html()),
+                    icon: const Icon(Icons.print_outlined),
+                    label: const Text('Print invoice'),
+                  ),
+                ],
               ),
             ],
           ),

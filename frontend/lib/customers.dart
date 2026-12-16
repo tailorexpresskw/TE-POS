@@ -286,18 +286,27 @@ class _CustomerPickerState extends State<CustomerPicker> {
                           padding: EdgeInsets.symmetric(vertical: 20),
                           child: Text('No invoices in this branch yet.'),
                         ),
-                      ...history.map(
-                        (o) => ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(o['bill']),
-                          subtitle: Text(
-                            '${displayDate(o['created_at'])}\n${o['status']} · ${money(o['total'])} KWD',
+                      ...history
+                          .where(
+                            (o) =>
+                                o['charge_kind'] != 'delivery' ||
+                                !history.any(
+                                  (candidate) =>
+                                      candidate['id'] == o['parent_order_id'],
+                                ),
+                          )
+                          .map(
+                            (o) => ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(o['bill']),
+                              subtitle: Text(
+                                '${displayDate(o['created_at'])}\n${o['status']} · ${money(o['total'])} KWD',
+                              ),
+                              isThreeLine: true,
+                              trailing: const Icon(Icons.receipt_long_outlined),
+                              onTap: () => app.receipt(o),
+                            ),
                           ),
-                          isThreeLine: true,
-                          trailing: const Icon(Icons.receipt_long_outlined),
-                          onTap: () => app.receipt(o),
-                        ),
-                      ),
                     ],
                   ],
                 ],

@@ -179,9 +179,12 @@ extension InventoryDeliveries on AppState {
       if (childId != null) order['selectedDeliveryInvoiceId'] = childId;
       var data = Json.from(await Api.get('orders/${order['id']}/delivery'));
       if (!mounted || !authenticated) return;
+      final draft = data['delivery'] as Map?;
       if (openEditor &&
           data['configured'] == true &&
-          data['delivery'] == null) {
+          (draft == null ||
+              ((draft['approved_at'] ?? '') == '' &&
+                  (draft['remote_id'] ?? '') == ''))) {
         await editDelivery(order);
         if (!mounted || !authenticated) return;
         data = Json.from(await Api.get('orders/${order['id']}/delivery'));
@@ -360,12 +363,9 @@ extension InventoryDeliveries on AppState {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              order['bill'],
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 18,
-                              ),
+                            invoiceLink(
+                              order,
+                              onPressed: () => openLinkedInvoice(ctx, order),
                             ),
                             Text(
                               'From ${branchLabel(order['branch'])} → customer address',
@@ -374,13 +374,9 @@ extension InventoryDeliveries on AppState {
                             const SizedBox(height: 15),
                             if (data['configured'] != true)
                               const Text(
-                                'Admin must configure the inventory delivery connection before sending requests.',
+                                'Ask Admin to connect this branch to Storage.',
                               ),
                             if (delivery == null) ...[
-                              const Text(
-                                'Create a delivery sub-invoice, enter the address and phone, then let Reception, Admin or Supervisor approve and send the request. Nothing is created in inventory before approval.',
-                              ),
-                              const SizedBox(height: 12),
                               if (charges.isEmpty)
                                 FilledButton.icon(
                                   onPressed: saving || !eligible
@@ -390,15 +386,14 @@ extension InventoryDeliveries on AppState {
                                           await adjustmentAction(
                                             order,
                                             'charge',
+                                            deliveryOnly: true,
                                           );
                                         },
                                   icon: const Icon(
                                     Icons.receipt_long,
                                     size: 18,
                                   ),
-                                  label: const Text(
-                                    'Create delivery sub-invoice',
-                                  ),
+                                  label: const Text('Add delivery invoice'),
                                 )
                               else
                                 FilledButton.icon(
@@ -412,9 +407,7 @@ extension InventoryDeliveries on AppState {
                                     Icons.edit_location_alt_outlined,
                                     size: 18,
                                   ),
-                                  label: const Text(
-                                    'Enter delivery address and phone',
-                                  ),
+                                  label: const Text('Add address'),
                                 ),
                             ] else ...[
                               Text(
@@ -434,15 +427,13 @@ extension InventoryDeliveries on AppState {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              if (draft && delivery['remote_id'] == '')
-                                const Text(
-                                  'Saved only in POS. Not created in inventory.',
-                                ),
-                              if (!draft)
-                                Text('Sync: ${delivery['sync_state']}'),
-                              if (delivery['remote_id'] != '')
-                                Text(
-                                  'Inventory request: ${delivery['remote_id']}',
+                              if (remote == 'awaiting_branch_acceptance' &&
+                                  (data['storageUrl'] ?? '') != '')
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      browser.openExternal(data['storageUrl']),
+                                  icon: const Icon(Icons.open_in_new, size: 17),
+                                  label: const Text('Open Storage Deliveries'),
                                 ),
                               if (delivery['last_error'] != '')
                                 Padding(
@@ -487,11 +478,7 @@ extension InventoryDeliveries on AppState {
                                 ),
                               if (draft && !terminal) ...[
                                 const SizedBox(height: 14),
-                                Text(
-                                  checked
-                                      ? 'Work has been checked. Reception, Admin or Supervisor can approve and send delivery now.'
-                                      : workBlocker,
-                                ),
+                                Text(checked ? 'Ready to send' : workBlocker),
                                 if (!checked)
                                   OutlinedButton.icon(
                                     onPressed: saving
@@ -518,6 +505,7 @@ extension InventoryDeliveries on AppState {
                                       saving ||
                                           !checked ||
                                           !canApproveDelivery ||
+                                          data['configured'] != true ||
                                           delivery['delivery_invoice_id'] ==
                                               null
                                       ? null
@@ -526,16 +514,18 @@ extension InventoryDeliveries on AppState {
                                     Icons.send_outlined,
                                     size: 18,
                                   ),
-                                  label: const Text('Send delivery request'),
+                                  label: const Text('Send to Storage'),
                                 ),
                                 if (delivery['remote_id'] == '')
-                                  OutlinedButton(
+                                  OutlinedButton.icon(
                                     onPressed: saving || !eligible
                                         ? null
                                         : edit,
-                                    child: const Text(
-                                      'Edit delivery address and phone',
+                                    icon: const Icon(
+                                      Icons.edit_location_alt_outlined,
+                                      size: 17,
                                     ),
+                                    label: const Text('Edit address'),
                                   ),
                               ],
                               if (!terminal)
@@ -572,11 +562,6 @@ extension InventoryDeliveries on AppState {
                                   ),
                                 ),
                             ],
-                            const SizedBox(height: 15),
-                            const Text(
-                              'Send delivery request sends the approved request to the mapped branch in Storage. The branch accepts it before dispatch assigns a driver.',
-                              style: TextStyle(color: muted, fontSize: 12),
-                            ),
                             if (error != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 12),
@@ -777,7 +762,7 @@ extension InventoryDeliveries on AppState {
                     '${time.text.replaceFirst(' ', 'T')}:00+03:00',
                   ).toUtc().toIso8601String();
 
-            Future<void> save(bool send) async {
+            Future<void> save() async {
               if (!formKey.currentState!.validate()) return;
               set(() {
                 saving = true;
@@ -806,9 +791,7 @@ extension InventoryDeliveries on AppState {
                     },
                   );
                   if (ctx.mounted) Navigator.pop(ctx, true);
-                  notice(
-                    'Delivery fee and address added to this invoice. Dispatch still needs approval from Reception, Admin or Supervisor.',
-                  );
+                  notice('Delivery address and fee added.');
                   return;
                 }
                 final result = Json.from(
@@ -827,18 +810,8 @@ extension InventoryDeliveries on AppState {
                   }),
                 );
                 existing = result;
-                if (send) {
-                  await Api.post('orders/${order['id']}/delivery', {
-                    'action': 'send',
-                    'revision': result['revision'],
-                  });
-                }
                 if (ctx.mounted) Navigator.pop(ctx, true);
-                notice(
-                  send
-                      ? 'Approved. Sending to Storage.'
-                      : 'Draft saved only in POS. Reception, Admin or Supervisor must approve before sending.',
-                );
+                notice('Delivery address saved.');
               } catch (e) {
                 if (ctx.mounted) {
                   set(() {
@@ -858,12 +831,7 @@ extension InventoryDeliveries on AppState {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    modalHeader(
-                      checkout
-                          ? 'Home delivery on this invoice'
-                          : 'Delivery address and approval',
-                      ctx,
-                    ),
+                    modalHeader('Delivery address', ctx),
                     Flexible(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.all(22),
@@ -1037,18 +1005,6 @@ extension InventoryDeliveries on AppState {
                                   labelText: 'Delivery note (optional)',
                                 ),
                               ),
-                              const SizedBox(height: 12),
-                              Text(
-                                checkout
-                                    ? 'Save the invoice to keep this delivery draft. Reception, Admin or Supervisor sends it after the work is checked.'
-                                    : settings['canMarkReady'] == true
-                                    ? 'Reception, Admin or Supervisor can approve and send this request now.'
-                                    : 'Save the draft now. Reception must check the finished work before sending.',
-                              ),
-                              const Text(
-                                'Nothing is created in inventory until dispatch is approved with Send delivery request.',
-                                style: TextStyle(color: muted, fontSize: 12),
-                              ),
                               if (error != null)
                                 Text(
                                   error!,
@@ -1072,12 +1028,16 @@ extension InventoryDeliveries on AppState {
                                 : () => Navigator.pop(ctx, false),
                             child: const Text('Cancel'),
                           ),
-                          OutlinedButton(
-                            onPressed: saving ? null : () => save(false),
-                            child: Text(
+                          FilledButton.icon(
+                            onPressed: saving ? null : save,
+                            icon: const Icon(
+                              Icons.location_on_outlined,
+                              size: 17,
+                            ),
+                            label: Text(
                               checkout
                                   ? 'Add delivery to invoice'
-                                  : 'Save delivery draft',
+                                  : 'Save address',
                             ),
                           ),
                           if (checkout && draftDelivery != null)
@@ -1089,19 +1049,6 @@ extension InventoryDeliveries on AppState {
                                       Navigator.pop(ctx, true);
                                     },
                               child: const Text('Remove delivery from invoice'),
-                            ),
-                          if (!checkout)
-                            FilledButton.icon(
-                              onPressed:
-                                  saving ||
-                                      !canApproveDelivery ||
-                                      settings['canMarkReady'] != true
-                                  ? null
-                                  : () => save(true),
-                              icon: const Icon(Icons.send_outlined, size: 17),
-                              label: Text(
-                                saving ? 'Saving…' : 'Send delivery request',
-                              ),
                             ),
                         ],
                       ),

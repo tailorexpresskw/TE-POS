@@ -136,7 +136,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.text('Customer home delivery'), findsOneWidget);
             final send = find.ancestor(
-              of: find.text('Send delivery request'),
+              of: find.text('Send to Storage'),
               matching: find.byWidgetPredicate(
                 (widget) => widget is FilledButton,
               ),

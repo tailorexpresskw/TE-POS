@@ -309,7 +309,7 @@ void main() {
       };
       final html = invoiceHtml(order, 'Zahra');
       expect(html, contains('Refund credit note'));
-      expect(html, contains('Original invoice'));
+      expect(html, contains('Main invoice'));
       expect(html, contains('1.889'));
       expect(html, contains('Cash returned'));
       final slips = workSlipsHtml(order, [

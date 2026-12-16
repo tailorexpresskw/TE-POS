@@ -10,6 +10,42 @@ String documentLabel(Json order) => switch (order['document_type']) {
   _ => order['kind'] == 'quotation' ? 'Quotation' : 'Customer invoice',
 };
 
+String documentLabelArabic(Json order) => switch (order['document_type']) {
+  'refund' => 'إشعار دائن',
+  'cancellation' => 'إشعار إلغاء',
+  'charge' =>
+    order['charge_kind'] == 'delivery' ? 'فاتورة توصيل' : 'فاتورة رسوم إضافية',
+  _ => order['kind'] == 'quotation' ? 'عرض سعر' : 'فاتورة العميل',
+};
+
+const _invoiceTranslations = {
+  'Ongoing': 'قيد العمل',
+  'Prepared': 'جاهز',
+  'Packed': 'تم التغليف',
+  'Out for Delivery': 'خرج للتوصيل',
+  'Delivered': 'تم التسليم',
+  'Closed': 'مغلق',
+  'Voided': 'ملغى',
+  'Refunded': 'مسترد',
+  'Pending': 'قيد الانتظار',
+  'In Progress': 'قيد العمل',
+  'On Hold': 'معلّق',
+  'Awaiting Review': 'بانتظار المراجعة',
+  'Completed': 'جاهز',
+  'Held': 'معلّق',
+  'Quotation': 'عرض سعر',
+  'Cash': 'نقدًا',
+  'K-NET': 'كي نت',
+  'Visa / Mastercard': 'فيزا / ماستركارد',
+  'Bank transfer': 'تحويل بنكي',
+};
+
+String _translated(dynamic value) {
+  final original = value?.toString() ?? '';
+  final arabic = _invoiceTranslations[original];
+  return arabic == null ? original : '$original / $arabic';
+}
+
 String workSlipsHtml(Json order, List<Json> tasks, String branch) {
   final open = tasks
       .where((task) => !['Completed', 'Cancelled'].contains(task['status']))
@@ -46,12 +82,33 @@ String _html(dynamic value) => (value ?? '')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
+String _receiptMeasurements(Map orderLine) {
+  final tailoring = orderLine['tailoring'] as Map?;
+  final fields = orderLine['measurementFields'] as List?;
+  if (tailoring == null || fields == null || fields.isEmpty) return '';
+  final values = tailoring['measurements'] as Map? ?? {};
+  final lines = <String>[
+    for (final field in fields)
+      if (values[field['id']] != null)
+        '${_html(field['label'])} / ${_html(field['labelAr'])} · ${_html(values[field['id']])} in',
+    if ((tailoring['sleeveStyle'] ?? '') != '')
+      'Sleeve style / نوع الكم · ${_html(tailoring['sleeveStyle'])}',
+    if ((tailoring['penPocket'] ?? '') != '')
+      'Pen pocket / جيب القلم · ${tailoring['penPocket'] == 'yes' ? 'Yes / نعم' : 'No / لا'}',
+    if (tailoring['customerAgreed'] == true) 'Customer approved / وافق العميل',
+    if ((tailoring['instructions'] ?? '') != '')
+      _html(tailoring['instructions']),
+  ];
+  return lines.isEmpty ? '' : '<span class="note">${lines.join('\n')}</span>';
+}
+
 /// 80 mm paper with a 72 mm printable receipt, or a separate phone invoice.
 String invoiceHtml(
   Json order,
   String branch, {
   List<Json> payments = const [],
   bool mobile = false,
+  bool signature = false,
   String? fontBase,
 }) {
   final lines = (order['lines'] as List? ?? []).cast<Map>();
@@ -86,43 +143,46 @@ String invoiceHtml(
 .toolbar{max-width:440px;margin:18px auto;padding:0 12px;font:14px Arial,sans-serif}.toolbar button{border:0;background:#16834b;color:white;padding:12px 18px;border-radius:6px;cursor:pointer}.toolbar p{color:#444;font-size:13px}
 .invoice{width:${mobile ? '100mm' : '72mm'};max-width:100%;margin:0 auto;background:white;padding:${mobile ? '6mm' : '0'};overflow-wrap:anywhere}
 header{text-align:center}h1{font-size:${mobile ? '21' : '15'}px;margin:3px 0}h2{font-size:${mobile ? '20' : '15'}px;margin:8px 0;text-align:center}.branch{font-size:13px}.subtitle{margin:4px 0}section{margin-top:12px}.rule{border-top:1px dashed #222;margin:9px 0}.row{display:flex;justify-content:space-between;gap:10px;margin:5px 0}.row>span:last-child{text-align:right;max-width:64%;white-space:pre-wrap}.strong{font-weight:700}.total{font-size:${mobile ? '21' : '14'}px;font-weight:700}
-table{width:100%;border-collapse:collapse;table-layout:fixed}thead{border-top:1px dashed #222;border-bottom:1px dashed #222}th,td{padding:5px 1px;vertical-align:top;text-align:right;font-size:11px;font-weight:400}th:first-child,td:first-child{text-align:left;width:49%}th:nth-child(2){width:12%}th:nth-child(3){width:18%}th:nth-child(4){width:21%}tr{break-inside:avoid}.arabic{font-family:Arabic,Arial,sans-serif;direction:rtl;unicode-bidi:plaintext}.note{display:block;margin-top:3px;white-space:pre-wrap;font-size:10px}.payments td,.payments th{border:1px solid #222;text-align:left;width:auto;padding:4px}.payments td:last-child{text-align:right}.footer{text-align:center;margin-top:16px}.muted{color:#555;font-size:10px}
+table{width:100%;border-collapse:collapse;table-layout:fixed}thead{border-top:1px dashed #222;border-bottom:1px dashed #222}th,td{padding:5px 1px;vertical-align:top;text-align:right;font-size:11px;font-weight:400}th:first-child,td:first-child{text-align:left;width:49%}th:nth-child(2){width:12%}th:nth-child(3){width:18%}th:nth-child(4){width:21%}tr{break-inside:avoid}.arabic{font-family:Arabic,Arial,sans-serif;direction:rtl;unicode-bidi:plaintext}.note{display:block;margin-top:3px;white-space:pre-wrap;font-size:10px}.payments td,.payments th{border:1px solid #222;text-align:left;width:auto;padding:4px}.payments td:last-child{text-align:right}.signature{border:1px solid #444;padding:9px;break-inside:avoid}.signature-line{height:21mm;border-bottom:1px solid #444;margin-bottom:3px}.footer{text-align:center;margin-top:16px}.muted{color:#555;font-size:10px}
 ${mobile ? '.invoice{border-radius:12px;font-size:14px}th,td{font-size:12px}header{color:#16834b;border-bottom:2px solid #16834b;padding-bottom:12px}.total{color:#16834b}.rule{border-color:#ccc}thead{background:#eff7f1;border:0}.note{color:#444;font-size:11px}td{padding-top:10px;padding-bottom:10px}h2{text-align:left;font-size:16px}' : ''}
 @media screen{.invoice{box-shadow:0 2px 18px #0001;padding-top:${mobile ? '6mm' : '4mm'};padding-bottom:4mm}}
 @media print{body{background:white}.toolbar{display:none}.invoice{margin:0;width:100%;border-radius:0;box-shadow:none;padding:${mobile ? '4mm' : '0'}}}
 </style></head><body>
 <div class="toolbar"><button onclick="printInvoice()">${mobile ? 'Save WhatsApp PDF' : 'Print invoice'}</button><p>${mobile ? 'Choose Save as PDF, then attach the saved invoice manually in WhatsApp.' : '80 mm receipt paper · 72 mm content · print at 100% scale with browser headers and footers off.'}</p></div>
-<main class="invoice"><header>$logo<h1>Tailor Express</h1><div class="branch">${_html(branch)}</div><div class="subtitle">${_html(documentLabel(order))}</div></header>
+<main class="invoice"><header>$logo<h1>Tailor Express</h1><div class="branch">${_html(branch)}</div><div class="subtitle">${_html(documentLabel(order))} / <span lang="ar" dir="rtl">${_html(documentLabelArabic(order))}</span></div></header>
 <div class="rule"></div><h2>ORDER #${_html(order['bill'])}</h2>
-${(order['parent_bill'] ?? '').toString().isEmpty ? '' : row('Original invoice', order['parent_bill'], bold: true)}
-${mobile ? '' : row('Cashier', order['cashier'])}
+${(order['parent_bill'] ?? '').toString().isEmpty ? '' : row('Main invoice / الفاتورة الرئيسية', order['parent_bill'], bold: true)}
+${mobile ? '' : row('Created by / أنشأها', order['cashier'])}
 ${row('Date / التاريخ', displayDate(order['created_at']))}
 ${row('Customer / العميل', order['customer_name'], bold: true)}
 ${row('Customer No. / تلفون', order['phone'])}
-${(order['address'] ?? '').toString().isEmpty ? '' : row('Address', order['address'])}
+${(order['address'] ?? '').toString().isEmpty ? '' : row('Address / العنوان', order['address'])}
 ${(order['due_date'] ?? '').toString().isEmpty ? '' : '<section>${row('Collection / الاستلام', order['due_date'], bold: true)}</section>'}
 <section><table><thead><tr><th># Description<br><span class="arabic">الوصف</span></th><th>Qty<br>كمية</th><th>Price<br>سعر</th><th>Amount<br>إجمالي</th></tr></thead><tbody>
 ${lines.indexed.map((entry) {
     final (i, l) = entry;
-    return '<tr><td>${i + 1}. ${_html(l['name'])}${(l['arabic'] ?? '').toString().isEmpty ? '' : '<div class="arabic">${_html(l['arabic'])}</div>'}${(l['note'] ?? '').toString().isEmpty ? '' : '<span class="note" dir="auto">${_html(l['note'])}</span>'}</td><td>${_html(l['qty'])}</td><td>${money(l['price'])}</td><td>${money(l['amount'] ?? l['price'] * l['qty'])}</td></tr>';
+    final measurements = _receiptMeasurements(l);
+    final note = measurements.isNotEmpty || (l['note'] ?? '').toString().isEmpty ? measurements : '<span class="note" dir="auto">${_html(l['note'])}</span>';
+    return '<tr><td>${i + 1}. ${_html(l['name'])}${(l['arabic'] ?? '').toString().isEmpty ? '' : '<div class="arabic">${_html(l['arabic'])}</div>'}$note</td><td>${_html(l['qty'])}</td><td>${money(l['price'])}</td><td>${money(l['amount'] ?? l['price'] * l['qty'])}</td></tr>';
   }).join()}
 </tbody></table></section><div class="rule"></div>
 ${row('Gross / الإجمالي', money(order['subtotal'] ?? order['total']), bold: true)}
 ${row('Discount / الخصم', money(order['discount'] ?? 0))}
-${((order['extra'] ?? 0) - deliveryFee - homeServiceFee) == 0 ? '' : row('Extra', money((order['extra'] ?? 0) - deliveryFee - homeServiceFee))}
-${homeService.isEmpty ? '' : row('Home Service fee', '${money(homeServiceFee)} KWD - ${homeService['areaName'] ?? ''}')}
-${delivery.isEmpty ? '' : row('Home delivery', '${money(deliveryFee)} KWD · ${delivery['areaName'] ?? ''}')}
-${(delivery['dueDate'] ?? '') == '' ? '' : row('Delivery date', delivery['dueDate'])}
-${(delivery['note'] ?? '') == '' ? '' : row('Delivery instructions', delivery['note'])}
+${((order['extra'] ?? 0) - deliveryFee - homeServiceFee) == 0 ? '' : row('Extra / إضافات', money((order['extra'] ?? 0) - deliveryFee - homeServiceFee))}
+${homeService.isEmpty ? '' : row('Home Service fee / رسوم الخدمة المنزلية', '${money(homeServiceFee)} KWD - ${homeService['areaName'] ?? ''}')}
+${delivery.isEmpty ? '' : row('Home delivery / توصيل للمنزل', '${money(deliveryFee)} KWD · ${delivery['areaName'] ?? ''}')}
+${(delivery['dueDate'] ?? '') == '' ? '' : row('Delivery date / تاريخ التوصيل', delivery['dueDate'])}
+${(delivery['note'] ?? '') == '' ? '' : row('Delivery instructions / تعليمات التوصيل', delivery['note'])}
 <div class="total">${row('Net Amount / المبلغ الصافي', money(order['total']))}</div>
-${refunded == 0 ? '' : row('Refunds / cancellations', money(refunded))}
-${refunded == 0 ? '' : row('Current amount', money((order['total'] as num) - refunded), bold: true)}
-${credit ? row('Cash returned', money(order['cash_returned'] ?? 0)) : row('Paid / المدفوع', money(order['paid']))}
+${refunded == 0 ? '' : row('Refunds / المبالغ المستردة', money(refunded))}
+${refunded == 0 ? '' : row('Current amount / المبلغ الحالي', money((order['total'] as num) - refunded), bold: true)}
+${credit ? row('Cash returned / النقد المسترد', money(order['cash_returned'] ?? 0)) : row('Paid / المدفوع', money(order['paid']))}
 ${row('Balance Due / المتبقي', money(due), bold: true)}
-${payments.isEmpty ? '' : '<section><table class="payments"><thead><tr><th>Payment type / نوع الدفع</th><th>Amount / المبلغ</th></tr></thead><tbody>${payments.map((p) => '<tr><td>${_html(p['method'])}</td><td>${money(p['amount'])}</td></tr>').join()}</tbody></table></section>'}
-<section>${row('Status', order['status'])}${(order['job_status'] ?? '').toString().isEmpty ? '' : row('Work status', order['job_status'])}${mobile || credit ? '' : row('Tailor', order['tailor_name'] ?? 'Unassigned')}</section>
-${(order['reason'] ?? '').toString().isEmpty ? '' : '<section>${row('Reason', order['reason_code'])}<div class="note">${_html(order['reason'])}</div></section>'}
-${!mobile && (order['notes'] ?? '').toString().isNotEmpty ? '<section><b>Order notes</b><div class="note" dir="auto">${_html(order['notes'])}</div></section>' : ''}
+${payments.isEmpty ? '' : '<section><table class="payments"><thead><tr><th>Payment type / نوع الدفع</th><th>Amount / المبلغ</th></tr></thead><tbody>${payments.map((p) => '<tr><td>${_html(_translated(p['method']))}</td><td>${money(p['amount'])}</td></tr>').join()}</tbody></table></section>'}
+<section>${row('Status / الحالة', _translated(order['status']))}${(order['job_status'] ?? '').toString().isEmpty ? '' : row('Work status / حالة العمل', _translated(order['job_status']))}${mobile || credit ? '' : row('Tailor / الخياط', order['tailor_name'] ?? 'Unassigned / غير معيّن')}</section>
+${(order['reason'] ?? '').toString().isEmpty ? '' : '<section>${row('Reason / السبب', order['reason_code'])}<div class="note">${_html(order['reason'])}</div></section>'}
+${!mobile && (order['notes'] ?? '').toString().isNotEmpty ? '<section><b>Order notes / ملاحظات الطلب</b><div class="note" dir="auto">${_html(order['notes'])}</div></section>' : ''}
+${signature ? '<section class="signature"><b>Measurement approval / الموافقة على القياسات</b><div>I approve the measurements shown on this invoice.</div><div lang="ar" dir="rtl">أوافق على القياسات الواردة في هذه الفاتورة.</div><div class="signature-line"></div><div>Customer signature / توقيع العميل</div><div>Date / التاريخ __________________</div></section>' : ''}
 <footer class="footer">Thank you for choosing Tailor Express.<br><span class="arabic">شكراً لاختياركم تيلور إكسبرس</span></footer></main>
 <script>
 async function sizePaper(){await document.fonts.ready;const h=Math.ceil(document.querySelector('.invoice').getBoundingClientRect().height*25.4/96+10);document.querySelector('#paper').textContent='@page{size:${mobile ? '108' : '80'}mm '+Math.max(h,${mobile ? '140' : '100'})+'mm;margin:4mm}';}

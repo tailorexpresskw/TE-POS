@@ -164,3 +164,25 @@ test('dishdasha measurements survive held-order conversion and reach the assigne
     await app.close();
   }
 });
+
+test('Reception and the assigned Supervisor can start and mark work ready',async()=>{
+  const {app,call,invoice,detail,action,members}=await fixture();
+  try{
+    const sale=await call('orders','reception',invoice({tailorId:members.tailora}));
+    const {job}=await detail(sale.id);
+    const taskIds=job.tasks.map(task=>task.id);
+    await action(sale.id,'tailora',{action:'ready',taskIds},403);
+    await call('tracking/'+sale.id,'other',{action:'start',version:job.version,taskIds},403);
+    const started=await action(sale.id,'reception',{action:'start',taskIds});
+    assert.equal(started.job_status,'In Progress');
+    const first=await action(sale.id,'supervisor',{action:'ready',taskIds:[taskIds[0]]});
+    assert.equal(first.job_status,'In Progress');
+    assert.equal(first.tasks[0].approved_by,members.supervisor);
+    assert.equal((await call('orders/'+sale.id)).order.status,'Ongoing');
+    const ready=await action(sale.id,'reception',{action:'ready',taskIds:[taskIds[1]]});
+    assert.equal(ready.job_status,'Completed');
+    assert.equal((await call('orders/'+sale.id)).order.status,'Prepared');
+    await action(sale.id,'reception',{action:'ready',taskIds:[taskIds[1]]},409);
+    assert.equal(app.storage.sqlite.prepare('SELECT SUM(amount) amount FROM work_credits WHERE order_id=?').get(sale.id).amount,6000);
+  }finally{await app.close();}
+});

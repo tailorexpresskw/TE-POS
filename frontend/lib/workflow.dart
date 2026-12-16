@@ -159,10 +159,7 @@ extension Workflow on AppState {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  j['bill'],
-                                  style: const TextStyle(color: green),
-                                ),
+                                invoiceLink(j),
                                 Text(
                                   j['customer_name'],
                                   maxLines: 1,
@@ -469,10 +466,7 @@ extension Workflow on AppState {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-              job['bill'],
-              style: const TextStyle(color: green, fontWeight: FontWeight.w600),
-            ),
+            invoiceLink(job),
             badge(
               job['job_status'] ?? 'Pending',
               color: job['job_status'] == 'Completed'

@@ -121,9 +121,9 @@ void main() {
       }
       await tester.tap(find.text('Pay & Print'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add home delivery'));
+      await tester.tap(find.text('Add delivery address'));
       await tester.pumpAndSettle();
-      expect(find.text('Home delivery on this invoice'), findsOneWidget);
+      expect(find.text('Delivery address'), findsOneWidget);
       expect(writes, isEmpty);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Customer name'),

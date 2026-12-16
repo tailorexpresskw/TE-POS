@@ -78,5 +78,12 @@ void main() {
     expect(receipt, contains(printed));
     expect(slips, contains(printed));
     expect(receipt, contains('20.000'));
+    expect(receipt, isNot(contains('Customer signature')));
+    final signature = invoiceHtml(order, 'Aventura', signature: true);
+    expect(
+      signature,
+      contains('I approve the measurements shown on this invoice.'),
+    );
+    expect(signature, contains('توقيع العميل'));
   });
 }

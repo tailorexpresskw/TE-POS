@@ -108,14 +108,24 @@ export function createTracking(deps:WorkflowDeps){
       await m.save([m.insert('work_items',{id:taskId,order_id:id,line_index:parent.line_index,quantity,tailor_id:tailorId,status:'Pending',kind:'backjob',parent_task_id:parent.id,fault,fault_tailor_id:fault==='tailor'?parent.tailor_id:null,reason:note,approved_by:null,approved_at:'',created_at:m.time,updated_at:m.time,version:0}),m.update('orders',"status='Ongoing'",[],'id=?',id),m.assigned(taskId),m.notify('backjob','Backjob created','A backjob was opened for invoice '+sale.bill+'.',MANAGEMENT_ROLES),m.sync()]);
       return publicJob((await job(member,id))!,member);
     }
-    check(['progress','note','review'].includes(action),'Invalid tracking action.');
-    if(action==='review')check(canReview(member as any),'Reception must check the finished services.',403);
+    const quick = action === 'start' || action === 'ready';
+    check(quick || ['progress','note','review'].includes(action),'Invalid tracking action.');
+    if (quick) {
+      check(['admin','reception','cashier','supervisor'].includes(member.role),
+        'Only Reception, Admin or the branch Supervisor can set work In progress or Ready.',403);
+      check(!['Closed','Delivered'].includes(sale.status),'This order is already finished.',409);
+    }
+    else if(action==='review')check(canReview(member as any),'Reception must check the finished services.',403);
     else check(member.role==='tailor'||isManagerRole(member.role),'Only the assigned tailor or a manager can update work progress.',403);
     const chosen=await selectedTasks(sale,member,body,w=>w.tailor_id&&w.status!=='Cancelled'&&(member.role!=='tailor'||w.tailor_id===member.id)&&(action!=='review'||w.status==='Awaiting Review'));
     check((await first('SELECT version FROM orders WHERE id=?',id))?.version===body.version,'This invoice changed. Refresh and try again.',409);
     check(chosen.every(w=>w.tailor_id&&w.status!=='Cancelled'),'Assign the selected services to a tailor first.');
-    let status=action==='review'?(body.approved===false?'In Progress':'Completed'):text(body.status,30);
-    if(action==='note')check(note.length>0,'Enter a progress note.');
+    const status = action === 'ready' ? 'Completed'
+      : action === 'start' ? 'In Progress'
+      : action === 'review' ? (body.approved === false ? 'In Progress' : 'Completed')
+      : text(body.status,30);
+    if(action==='ready')check(chosen.every(w=>w.status!=='Completed'),'Some services are already ready. Refresh and try again.',409);
+    else if(action==='note')check(note.length>0,'Enter a progress note.');
     else if(action==='review'){check(chosen.every(w=>w.status==='Awaiting Review'),'This work was already checked or changed. Refresh and try again.',409);if(body.approved===false)check(note.length>=3,'Explain what needs correcting.');}
     else{
       check(JOB_STATUSES.includes(status)&&status!=='Completed','Submit finished work for reception review before completion.',403);
@@ -136,10 +146,12 @@ export function createTracking(deps:WorkflowDeps){
       }
     }
     if(status==='Awaiting Review'&&action==='progress')operations.push(m.notify('review','Reception check needed','Finished services on invoice '+sale.bill+' need reception approval.',OFFICE_ROLES));
-    if(status==='Completed')operations.push(m.notify('completed','Work approved','Reception approved services on invoice '+sale.bill+'.',MANAGEMENT_ROLES));
+    if(status==='Completed')operations.push(m.notify('completed','Work approved',member.name+' approved services on invoice '+sale.bill+'.',MANAGEMENT_ROLES));
     if(status==='On Hold')operations.push(m.notify('on_hold','Job put on hold','Work on invoice '+sale.bill+' was put on hold.',OFFICE_ROLES));
     if(action==='review'&&body.approved===false)operations.push(...chosen.map(w=>m.assigned(w.id)));
-    await m.save([...operations,m.sync()]);return publicJob((await job(member,id))!,member);
+    operations.push(m.sync());
+    if(action==='ready')operations.push(m.update('orders',"status='Prepared'",[],"id=? AND status='Ongoing' AND job_status='Completed'",sale.id));
+    await m.save(operations);return publicJob((await job(member,id))!,member);
   }
   async function dashboard(member:Row,url:URL,start:string,end:string){
     office(member);const branches=await scope(member,url),args=branches.map(b=>b.id),filter=` AND branch IN (${args.map(()=>'?').join(',')||'NULL'})`;

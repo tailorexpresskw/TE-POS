@@ -153,13 +153,13 @@ void main() {
         final state = tester.state<AppState>(find.byType(PosApp));
         unawaited(state.customerDelivery(order()));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Enter delivery address and phone'));
+        await tester.tap(find.text('Add address'));
         await tester.pumpAndSettle();
         expect(
           find.widgetWithText(TextFormField, 'Customer phone'),
           findsOneWidget,
         );
-        await tester.tap(find.text('Save delivery draft'));
+        await tester.tap(find.text('Save address'));
         await tester.pumpAndSettle();
         expect(writes.single['action'], 'create');
         expect(writes.single.containsKey('fromBranchId'), false);
@@ -171,7 +171,7 @@ void main() {
               .widget<FilledButton>(
                 find
                     .ancestor(
-                      of: find.text('Send delivery request'),
+                      of: find.text('Send to Storage'),
                       matching: find.byWidgetPredicate(
                         (widget) => widget is FilledButton,
                       ),
@@ -184,8 +184,8 @@ void main() {
         approved = true;
         await tester.tap(find.text('Refresh delivery'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Send delivery request'));
-        await tester.tap(find.text('Send delivery request'));
+        await tester.ensureVisible(find.text('Send to Storage'));
+        await tester.tap(find.text('Send to Storage'));
         await tester.pumpAndSettle();
         expect(writes.last['action'], 'send');
         expect(writes.last['revision'], 0);

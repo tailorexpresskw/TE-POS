@@ -4,6 +4,7 @@ import {check,text,integer} from '../lib/domain.ts';
 export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=process.env.INVENTORY_INTEGRATION_KEY,production=false,fetcher=fetch,start=true}={}) {
   const configured=Boolean(url&&key),stamp=()=>new Date().toISOString();
   if(configured){const parsed=new URL(url);check(parsed.protocol==='https:'||(!production&&parsed.protocol==='http:'&&['localhost','127.0.0.1'].includes(parsed.hostname)),'Inventory URL must use HTTPS.');check(!parsed.username&&!parsed.password&&!parsed.search&&!parsed.hash&&parsed.pathname==='/','Use the inventory app origin URL.');check(key.length>=32,'Use an inventory integration key of at least 32 characters.');}
+  const storageDeliveriesUrl = configured ? new URL('/#deliveries',url).href : '';
   let running=null,timer;
   const get=id=>sqlite.prepare('SELECT * FROM customer_deliveries WHERE order_id=?').get(id);
   const invoice=id=>sqlite.prepare('SELECT * FROM orders WHERE id=?').get(id);
@@ -104,9 +105,10 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
       return unpack(get(sale.id));
     }
     check(row,'No delivery draft exists.',404);check(['send','ready','cancel','retry'].includes(action),'Invalid delivery action.');
+    if(action!=='cancel')check(configured,'The Storage delivery connection is not configured.',503);
     check(integer(body.revision,'Delivery revision')===row.revision,'This delivery changed. Refresh and try again.',409);
     const sending=['send','ready'].includes(action);
-    if(sending){check(['admin','supervisor','reception','cashier'].includes(actor.role),'Only Reception, Admin or Supervisor can approve and send delivery requests.',403);check(!['Voided','Refunded','Closed'].includes(sale.status)&&approved(sale),'Reception or Admin must check every active service before sending delivery.',409);deliveryInvoice(sale,row.delivery_invoice_id);}
+    if(sending){check(['admin','supervisor','reception','cashier'].includes(actor.role),'Only Reception, Admin or Supervisor can approve and send delivery requests.',403);check(!['Voided','Refunded','Closed'].includes(sale.status)&&approved(sale),'Reception, Supervisor or Admin must mark every active service Ready before sending delivery.',409);deliveryInvoice(sale,row.delivery_invoice_id);}
     if(action==='retry')check(row.approved_at,'The delivery draft must be approved before it can be sent.',409);
     if(action!=='retry')check(!['in_transit','delivered','cancelled'].includes(row.remote_status)&&row.desired_status!=='cancelled','The driver has this delivery or it was already cancelled. Contact dispatch.',409);
     const desired=action==='retry'?row.desired_status:action==='cancel'?'cancelled':'ready',localCancel=action==='cancel'&&!row.approved_at&&!row.remote_id;
@@ -150,5 +152,5 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
   }
   function flush(){if(!configured)return Promise.resolve();if(running)return running;running=(async()=>{const rows=sqlite.prepare("SELECT d.* FROM customer_deliveries d JOIN orders o ON o.id=d.order_id LEFT JOIN orders fee ON fee.id=d.delivery_invoice_id WHERE d.sync_state<>'local' AND (d.desired_status<>'draft' OR d.remote_id<>'' OR o.status IN ('Voided','Refunded') OR fee.status IN ('Voided','Refunded')) AND (d.sync_state<>'synced' OR d.remote_status NOT IN ('delivered','cancelled')) AND d.next_attempt<=? ORDER BY d.next_attempt,d.created_at LIMIT 20").all(stamp());for(const row of rows)await process(row);})().finally(()=>running=null);return running;}
   if(configured&&start){timer=setInterval(()=>flush().catch(()=>{}),5000);timer.unref();}
-  return {configured,config,saveConfig,options,checkoutOptions,checkout,read:sale=>unpack(get(root(sale).id)),write,flush,close:async()=>{clearInterval(timer);if(running)await running;}};
+  return {configured,storageDeliveriesUrl,config,saveConfig,options,checkoutOptions,checkout,read:sale=>unpack(get(root(sale).id)),write,flush,close:async()=>{clearInterval(timer);if(running)await running;}};
 }
