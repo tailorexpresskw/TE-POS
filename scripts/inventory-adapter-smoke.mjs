@@ -10,7 +10,7 @@ const source=path.resolve(process.argv[2]||''),prepared=path.resolve('work/inven
 assert.ok(source&&readFileSync(path.join(source,'package.json'),'utf8').includes('storage-app-backend'),'Pass the inventory source directory.');
 const originalHash=createHash('sha256').update(readFileSync(path.join(source,'data.json'))).digest('hex');
 mkdirSync(directory,{recursive:true});const key=randomBytes(32).toString('hex'),password='Test-'+randomUUID();
-writeFileSync(path.join(directory,'inventory.json'),JSON.stringify({branches:[{id:'B001',name:'Main Storage'},{id:'B008',name:'Zahra'},{id:'B003',name:'Avenues'}],users:[{id:'a',name:'Test Admin',role:'admin',password},{id:'d',name:'Test Driver',role:'driver',password}],deliveryAreas:[{nameEn:'Test Area',zone:'One',charge:'2.000 KWD',active:true}],deliveries:[],items:[{id:'test-item',baseQty:10}],budgets:[]}));
+writeFileSync(path.join(directory,'inventory.json'),JSON.stringify({branches:[{id:'B001',name:'Main Storage'},{id:'B008',name:'Zahra'},{id:'B003',name:'Avenues'}],users:[{id:'a',name:'Test Admin',role:'admin',password},{id:'d',name:'Test Driver',role:'driver',password},{id:'s',name:'Test Branch Staff',role:'staff',branchId:'B008',password},{id:'other',name:'Other Branch Staff',role:'staff',branchId:'B003',password}],deliveryAreas:[{nameEn:'Test Area',zone:'One',charge:'2.000 KWD',active:true}],deliveries:[],items:[{id:'test-item',baseQty:10}],budgets:[]}));
 const probe=http.createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
 const child=spawn(process.execPath,[path.join(stage,'server.js')],{cwd:stage,env:{...process.env,PORT:String(port),DATA_FILE:path.join(directory,'inventory.json'),NODE_PATH:path.join(source,'node_modules'),POS_INTEGRATION_KEY:key},stdio:['ignore','pipe','pipe'],windowsHide:true});
 let output='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);
@@ -21,7 +21,7 @@ try{
   await new Promise(r=>pos.server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+pos.server.address().port;
   await pos.auth.createOwner({name:'Test Admin',username:'admin',password});const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password})});const cookie=login.headers.get('set-cookie').split(';')[0];
   async function api(route,body,status=200){const r=await fetch(base+'/api/'+route,{method:body?'POST':'GET',headers:{Cookie:cookie,...(body?{'Content-Type':'application/json',Origin:base}:{})},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.equal(r.status,status,JSON.stringify(data));return data;}
-  async function storage(route,body,status=200,method='POST'){const r=await fetch(url+'/api/'+route,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();assert.equal(r.status,status,JSON.stringify(data));return data;}
+  async function storage(route,body,status=200,method='POST',token=''){const r=await fetch(url+'/api/'+route,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});const data=await r.json();assert.equal(r.status,status,JSON.stringify(data));return data;}
   await api('inventory-connection',{mappings:[{branch:'zahra',inventoryBranchId:'B008'}]});
   const tailor=await api('members',{username:'test.tailor',name:'Test Tailor',role:'tailor',branches:['zahra'],password});
   const customer=await api('customers',{name:'Test Customer',phone:'55551234',address:'Test block, street and house'});
@@ -36,7 +36,25 @@ try{
   let job=(await api('tracking/'+order.id)).job;await api('tracking/'+order.id,{action:'review',version:job.version,approved:true});
   row=await api('orders/'+order.id+'/delivery',{action:'send',revision:row.revision});await pos.deliveries.flush();
   row=(await api('orders/'+order.id+'/delivery')).delivery;
-  const remote=JSON.parse(readFileSync(path.join(directory,'inventory.json'),'utf8'));assert.equal(remote.deliveries.length,1);assert.equal(remote.deliveries[0].fromBranchId,'B008');assert.equal(remote.deliveries[0].invoiceNo,deliveryInvoice.bill);assert.equal(remote.deliveries[0].status,'ready');
+  const remote=JSON.parse(readFileSync(path.join(directory,'inventory.json'),'utf8'));assert.equal(remote.deliveries.length,1);assert.equal(remote.deliveries[0].fromBranchId,'B008');assert.equal(remote.deliveries[0].invoiceNo,deliveryInvoice.bill);assert.equal(remote.deliveries[0].status,'awaiting_branch_acceptance');
+  assert.equal(row.remote_status,'awaiting_branch_acceptance');
+  const acceptRoute='deliveries/'+row.remote_id+'/accept';
+  const acceptance={revision:row.revision};
+  const staff=(await storage('login',{name:'Test Branch Staff',password})).deliveryAcceptanceToken;
+  const other=(await storage('login',{name:'Other Branch Staff',password})).deliveryAcceptanceToken;
+  await storage(acceptRoute,{...acceptance,userId:'s'},401);
+  await storage(acceptRoute,acceptance,403,'POST',other);
+  await storage(acceptRoute,{revision:row.revision-1},409,'POST',staff);
+  await storage('deliveries/'+row.remote_id+'/assign-driver',{userId:'a',driverUserId:'d'},409);
+  await storage('deliveries/'+row.remote_id+'/status',{userId:'a',status:'in_transit'},409);
+  const accepted=await storage(acceptRoute,acceptance,200,'POST',staff);
+  assert.equal(accepted.status,'ready');
+  assert.equal(accepted.posAcceptedByUserId,'s');
+  const duplicate=await storage(acceptRoute,acceptance,200,'POST',staff);
+  assert.equal(duplicate.posAcceptedAt,accepted.posAcceptedAt);
+  pos.storage.sqlite.prepare("UPDATE customer_deliveries SET next_attempt=''").run();
+  await pos.deliveries.flush();
+  assert.equal((await api('orders/'+order.id+'/delivery')).delivery.remote_status,'ready');
   await storage('deliveries/'+row.remote_id+'/assign-driver',{userId:'a',driverUserId:'d'});
   await storage('deliveries/'+row.remote_id+'/status',{userId:'a',status:'ready'},409);
   await storage('deliveries/'+row.remote_id,{userId:'a'},409,'DELETE');
@@ -48,5 +66,5 @@ try{
   pos.storage.sqlite.prepare("UPDATE customer_deliveries SET next_attempt=''").run();await pos.deliveries.flush();assert.equal((await api('orders/'+order.id+'/customer-status')).delivery.status,'delivered');
   assert.equal(JSON.parse(readFileSync(path.join(directory,'inventory.json'),'utf8')).deliveries.length,1);
   assert.equal(createHash('sha256').update(readFileSync(path.join(source,'data.json'))).digest('hex'),originalHash);
-  console.log('Actual inventory-server smoke passed: POS request, fixed branch, legacy JSON write preservation, reception approval, driver pickup/ETA/delivery, duplicate prevention and deletion protection. Original inventory data unchanged.');
+  console.log('Actual inventory-server smoke passed: POS request, fixed branch, legacy JSON write preservation, reception approval, branch acceptance, driver pickup/ETA/delivery, duplicate prevention and deletion protection. Original inventory data unchanged.');
 }finally{if(pos)await pos.close();if(child.exitCode===null){const stopped=new Promise(r=>child.once('exit',r));child.kill();await stopped;}}

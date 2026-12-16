@@ -114,7 +114,7 @@ export function createDeliveries(sqlite,{url=process.env.INVENTORY_URL,key=proce
     return unpack(get(sale.id));
   }
   function snapshot(row,sale,result,revision){
-    check(result.requestId===row.id&&result.fromBranchId===JSON.parse(row.payload).fromBranchId&&result.invoiceNo===JSON.parse(row.payload).invoiceNo&&['new','ready','in_transit','delivered','cancelled'].includes(result.status),'Inventory returned a mismatched delivery.',502);
+    check(result.requestId===row.id&&result.fromBranchId===JSON.parse(row.payload).fromBranchId&&result.invoiceNo===JSON.parse(row.payload).invoiceNo&&['new','awaiting_branch_acceptance','ready','in_transit','delivered','cancelled'].includes(result.status),'Inventory returned a mismatched delivery.',502);
     check(typeof result.id==='string'&&result.id.length<=150&&Number.isSafeInteger(result.revision)&&result.revision<=revision,'Inventory returned an invalid delivery revision.',502);
     const current=get(row.order_id),same=current.revision===revision&&result.revision===revision;
     sqlite.prepare(`UPDATE customer_deliveries SET remote_id=?,remote_status=?,driver_name=?,eta_label=?,eta_at=?,delivered_at=?,

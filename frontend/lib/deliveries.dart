@@ -320,7 +320,7 @@ extension InventoryDeliveries on AppState {
                 await refresh();
                 notice(
                   action == 'send'
-                      ? 'Approved. Sending automatically to inventory as Ready.'
+                      ? 'Approved. Sending to Storage.'
                       : 'Delivery update saved.',
                 );
               } catch (e) {
@@ -424,8 +424,10 @@ extension InventoryDeliveries on AppState {
                                     ? checked
                                           ? 'Awaiting delivery approval'
                                           : 'Waiting for finished-work check'
+                                    : remote == 'awaiting_branch_acceptance'
+                                    ? 'Awaiting branch acceptance in Storage'
                                     : remote == 'ready'
-                                    ? 'Ready in inventory'
+                                    ? 'Ready in Storage'
                                     : 'Sending approved delivery',
                                 style: const TextStyle(
                                   fontSize: 17,
@@ -572,7 +574,7 @@ extension InventoryDeliveries on AppState {
                             ],
                             const SizedBox(height: 15),
                             const Text(
-                              'Send delivery request approves dispatch. It creates a Ready request in inventory for dispatch and does not add another charge or collect payment.',
+                              'Send delivery request sends the approved request to the mapped branch in Storage. The branch accepts it before dispatch assigns a driver.',
                               style: TextStyle(color: muted, fontSize: 12),
                             ),
                             if (error != null)
@@ -834,7 +836,7 @@ extension InventoryDeliveries on AppState {
                 if (ctx.mounted) Navigator.pop(ctx, true);
                 notice(
                   send
-                      ? 'Approved. Sending automatically to inventory as Ready.'
+                      ? 'Approved. Sending to Storage.'
                       : 'Draft saved only in POS. Reception, Admin or Supervisor must approve before sending.',
                 );
               } catch (e) {
