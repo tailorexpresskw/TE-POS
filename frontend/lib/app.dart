@@ -156,7 +156,11 @@ class AppState extends State<PosApp> {
       keypad = '',
       brand = 'All',
       invoiceKind = 'sale';
-  int screen = 0, selected = -1, discount = 0, extra = 0, cartTab = 0;
+  static int entryScreen(Uri uri) =>
+      uri.queryParameters['view'] == 'tracking' ? 7 : 0;
+
+  int screen = entryScreen(Uri.base);
+  int selected = -1, discount = 0, extra = 0, cartTab = 0;
   bool busy = false, loading = true, arabic = false;
   bool authenticated = false, authChecked = false, needsSetup = false;
   String? failure;

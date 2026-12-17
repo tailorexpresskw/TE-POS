@@ -4,7 +4,7 @@ const scrypt=promisify(scryptCallback),cookieName='te_pos_session';
 const digest=token=>createHash('sha256').update(token).digest('hex');
 function check(value,message,status=400){if(!value)throw Object.assign(new Error(message),{status});}
 export function validatePassword(password){check(typeof password==='string'&&password.length>=12&&password.length<=256,'Use a password with 12–256 characters.');}
-async function passwordHash(password){validatePassword(password);const salt=randomBytes(16).toString('hex');return `scrypt:${salt}:${Buffer.from(await scrypt(password,salt,64)).toString('hex')}`;}
+export async function passwordHash(password){validatePassword(password);const salt=randomBytes(16).toString('hex');return `scrypt:${salt}:${Buffer.from(await scrypt(password,salt,64)).toString('hex')}`;}
 async function matches(password,encoded){if(typeof password!=='string'||password.length>256)return false;const [,salt,hash]=(encoded||'scrypt:dummy:').split(':');const calculated=Buffer.from(await scrypt(password,salt,64));const expected=Buffer.from(hash||'00'.repeat(64),'hex');return calculated.length===expected.length&&timingSafeEqual(calculated,expected);}
 const tokenFrom=request=>(request.headers.get('cookie')||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)??'';
 export function createAuth(sqlite,{secure=false,shifts,clock=Date.now}={}) {

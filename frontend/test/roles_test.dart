@@ -7,6 +7,19 @@ import 'package:tailor_express_pos/api.dart';
 import 'package:tailor_express_pos/app.dart';
 
 void main() {
+  test('the tracking link selects Tracking at sign-in', () {
+    expect(
+      AppState.entryScreen(
+        Uri.parse('https://te-pos.onrender.com/pos/?view=tracking'),
+      ),
+      7,
+    );
+    expect(
+      AppState.entryScreen(Uri.parse('https://te-pos.onrender.com/pos/')),
+      0,
+    );
+  });
+
   for (final role in [
     'admin',
     'manager',
@@ -135,6 +148,13 @@ void main() {
               break;
             case '/api/members':
               savedMember = Json.from(jsonDecode(request.body));
+              if (savedMember!['username'] == 'taken.tailor') {
+                return http.Response(
+                  jsonEncode({'error': 'This username is already in use.'}),
+                  409,
+                  headers: {'content-type': 'application/json'},
+                );
+              }
               data = {'id': 'new-manager'};
               break;
             case '/api/branches':
@@ -319,6 +339,43 @@ void main() {
           expect(savedMember?['role'], 'supervisor');
           expect(savedMember?['branches'], ['zahra', 'avenues']);
           expect(savedMember?['permissions'], {'refund': true, 'cancel': true});
+          final tailorSave = appState.inviteStaff();
+          await tester.pumpAndSettle();
+          await tester.enterText(fields.at(0), 'New Tailor');
+          await tester.enterText(fields.at(1), 'taken.tailor');
+          await tester.enterText(fields.at(2), 'a-long-test-password');
+          final roleField = find.descendant(
+            of: dialog,
+            matching: find.byType(DropdownButtonFormField<String>),
+          );
+          await tester.ensureVisible(roleField);
+          await tester.tap(roleField);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Tailor').last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Save staff access'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Select at least one branch for this account.'),
+            findsOneWidget,
+          );
+          final firstBranch = find
+              .descendant(of: dialog, matching: find.byType(CheckboxListTile))
+              .first;
+          await tester.ensureVisible(firstBranch);
+          await tester.tap(firstBranch);
+          await tester.tap(find.text('Save staff access'));
+          await tester.pumpAndSettle();
+          expect(find.text('This username is already in use.'), findsOneWidget);
+          await tester.ensureVisible(fields.at(1));
+          await tester.enterText(fields.at(1), 'new.tailor');
+          await tester.tap(find.text('Save staff access'));
+          await tester.pumpAndSettle();
+          await tailorSave;
+          expect(savedMember?['username'], 'new.tailor');
+          expect(savedMember?['role'], 'tailor');
+          expect(savedMember?['branches'], ['zahra']);
+          expect(savedMember?['permissions'], isEmpty);
           appState.update(() => appState.screen = 6);
           await tester.pumpAndSettle();
           await tester.ensureVisible(find.text('Add branch'));

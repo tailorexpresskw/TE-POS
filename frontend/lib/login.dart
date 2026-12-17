@@ -55,7 +55,7 @@ extension Account on AppState {
         jobMatched = 0;
         notificationItems = [];
         unreadNotifications = 0;
-        screen = 0;
+        screen = AppState.entryScreen(Uri.base);
         suspendedShiftDraft = null;
         shiftEndTimer?.cancel();
         shiftWarningTimer?.cancel();

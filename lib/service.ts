@@ -11,7 +11,7 @@ import type {Database, DocumentStore, Row} from './storage.ts';
 type ShiftControls={branch:(member:Row,branch:string,request?:Request)=>void;read:(member:Row,id:string)=>Row;write:(member:Row,id:string,body:Row)=>Row;alerts:(member:Row,url:URL)=>Row;inbox:(member:Row)=>{items:Row[];unread:number};mark:(member:Row,id:string)=>Row};
 type DeliveryControls={configured:boolean;storageDeliveriesUrl:string;config:(member:Row)=>Promise<Row>;saveConfig:(member:Row,body:Row)=>Promise<Row>;options:(sale:Row)=>Promise<Row>;checkoutOptions:(branch:string)=>Promise<Row>;checkout:(member:Row,branch:string,input:Row)=>Promise<Row>;read:(sale:Row)=>Row|null;write:(member:Row,sale:Row,body:Row)=>Promise<Row>};
 type HomeServiceControls={prices:()=>Promise<Row>;quote:(input:Row)=>Promise<Row>};
-export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; setPassword:(id:string,password:string)=>Promise<void>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls;homeService?:HomeServiceControls}) {
+export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; hashPassword:(password:string)=>Promise<string>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls;homeService?:HomeServiceControls}) {
 const now=()=>new Date().toISOString();
 const uuid=()=>crypto.randomUUID();
 const db=()=>runtime.database;
@@ -329,8 +329,20 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     if(username)check(!await first('SELECT id FROM members WHERE username=? AND id<>?',username,id),'This username is already in use.',409);
     if(email)check(!await first('SELECT id FROM members WHERE lower(email)=? AND id<>?',email,id),'This email is already in use.',409);
     const grants=role==='tailor'?{}:permissions;
-    await db().batch([stmt('INSERT INTO members (id,user_id,email,username,name,role,branches,active,permissions) VALUES (?,NULL,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET username=excluded.username,name=excluded.name,role=excluded.role,branches=excluded.branches,active=excluded.active,permissions=excluded.permissions',id,email||`${id}@users.invalid`,username||null,name,role,JSON.stringify(branches),body.active===0?0:1,JSON.stringify(grants)),log('',member,'staff.updated',id,JSON.stringify({username,email,role,branches,active:body.active,permissions:grants}))]);
-    if(password)await runtime.setPassword(id,password);
+    const hash = password ? await runtime.hashPassword(password) : null;
+    const operations = [
+      stmt(`INSERT INTO members (id,user_id,email,username,name,role,branches,active,permissions)
+        VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+        user_id=COALESCE(excluded.user_id,members.user_id),username=excluded.username,name=excluded.name,
+        role=excluded.role,branches=excluded.branches,active=excluded.active,permissions=excluded.permissions`,
+        id,hash?id:null,email||`${id}@users.invalid`,username||null,name,role,JSON.stringify(branches),body.active===0?0:1,JSON.stringify(grants)),
+    ];
+    if(hash)operations.push(
+      stmt('INSERT INTO credentials(member_id,password_hash) VALUES (?,?) ON CONFLICT(member_id) DO UPDATE SET password_hash=excluded.password_hash',id,hash),
+      stmt('DELETE FROM sessions WHERE member_id=?',id),
+    );
+    operations.push(log('',member,'staff.updated',id,JSON.stringify({username,email,role,branches,active:body.active,permissions:grants})));
+    await db().batch(operations);
     return {id};
   }
   if(path[0]==='prices') {

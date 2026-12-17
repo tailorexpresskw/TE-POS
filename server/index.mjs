@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createService} from '../lib/service.ts';
 import {openStorage} from './storage.mjs';
-import {createAuth} from './auth.mjs';
+import {createAuth,passwordHash} from './auth.mjs';
 import {createPush} from './push.mjs';
 import {createShifts} from './shifts.mjs';
 import {createDeliveries} from './deliveries.mjs';
@@ -22,7 +22,7 @@ export async function createApp(options={}) {
   const push=createPush(storage.sqlite,dataDirectory,{enabled:options.push!==false&&process.env.DISABLE_WEB_PUSH!=='1',sender:options.pushSender,publicUrl});
   const deliveries=createDeliveries(storage.sqlite,{production,...options.inventory});
   const homeService=createHomeServicePricing({production,...options.homeService});
-  const service=createService({database:storage.database,bucket:storage.bucket,authenticate:auth.authenticate,setPassword:auth.setPassword,pushPublicKey:push.publicKey,shifts,deliveries,homeService});
+  const service=createService({database:storage.database,bucket:storage.bucket,authenticate:auth.authenticate,hashPassword:passwordHash,pushPublicKey:push.publicKey,shifts,deliveries,homeService});
   const server=http.createServer(async(incoming,outgoing)=>{
     const security={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin'};
     try{

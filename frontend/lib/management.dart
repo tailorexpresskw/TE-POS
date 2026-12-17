@@ -219,154 +219,236 @@ extension Management on AppState {
           ? jsonDecode(storedPermissions)
           : storedPermissions ?? {},
     );
-    final result = await showDialog<Json>(
+    bool saving = false;
+    String? error;
+    final result = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540, maxHeight: 700),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                modalHeader(
-                  existing == null ? 'Add staff access' : 'Edit staff access',
-                  ctx,
+        builder: (ctx, set) {
+          Future<void> submit() async {
+            final enteredName = name.text.trim();
+            final enteredUsername = username.text.trim();
+            final legacyEmail =
+                existing != null &&
+                existing['username'] == null &&
+                (existing['email'] ?? '').toString().contains('@') &&
+                !existing['email'].toString().endsWith('@users.invalid');
+            String? validation;
+            if (enteredName.isEmpty) {
+              validation = 'Enter the staff member’s name.';
+            } else if (!(legacyEmail && enteredUsername.isEmpty) &&
+                !RegExp(
+                  r'^[A-Za-z0-9][A-Za-z0-9._-]{2,49}$',
+                ).hasMatch(enteredUsername)) {
+              validation =
+                  'Enter a username with 3–50 characters. Start with a letter or number and use no spaces.';
+            } else if ((existing == null || password.text.isNotEmpty) &&
+                (password.text.length < 12 || password.text.length > 256)) {
+              validation = 'Enter a password with 12–256 characters.';
+            } else if (role != 'admin' && selected.isEmpty) {
+              validation = 'Select at least one branch for this account.';
+            }
+            if (validation != null) {
+              set(() => error = validation);
+              return;
+            }
+
+            set(() {
+              saving = true;
+              error = null;
+            });
+            try {
+              await Api.post('members', {
+                'name': enteredName,
+                'username': enteredUsername,
+                'role': role,
+                'branches': List<String>.of(selected),
+                'active': active ? 1 : 0,
+                'password': password.text,
+                'permissions': role == 'tailor'
+                    ? <String, dynamic>{}
+                    : Json.from(permissions),
+                if (existing != null) 'id': existing['id'],
+              });
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            } catch (e) {
+              if (ctx.mounted) {
+                set(() {
+                  saving = false;
+                  error = e.toString();
+                });
+              }
+            }
+          }
+
+          return PopScope(
+            canPop: !saving,
+            child: Dialog(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 540,
+                  maxHeight: 700,
                 ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        TextField(
-                          controller: name,
-                          decoration: const InputDecoration(labelText: 'Name'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    modalHeader(
+                      existing == null
+                          ? 'Add staff access'
+                          : 'Edit staff access',
+                      ctx,
+                      close: !saving,
+                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          children: [
+                            TextField(
+                              controller: name,
+                              decoration: const InputDecoration(
+                                labelText: 'Name',
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            TextField(
+                              controller: username,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              decoration: InputDecoration(
+                                labelText: 'Username',
+                                helperText:
+                                    existing?['username'] == null &&
+                                        existing != null
+                                    ? 'Add a username, or keep using the existing email login.'
+                                    : '3–50 letters, numbers, dots, hyphens or underscores',
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            TextField(
+                              controller: password,
+                              obscureText: true,
+                              decoration: InputDecoration(
+                                labelText: existing == null
+                                    ? 'Initial password (at least 12 characters)'
+                                    : 'New password (leave blank to keep current)',
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: role,
+                              decoration: const InputDecoration(
+                                labelText: 'Role',
+                              ),
+                              items:
+                                  [
+                                        'reception',
+                                        'tailor',
+                                        'manager',
+                                        'supervisor',
+                                        'admin',
+                                      ]
+                                      .map(
+                                        (r) => DropdownMenuItem(
+                                          value: r,
+                                          child: Text(roleLabel(r)),
+                                        ),
+                                      )
+                                      .toList(),
+                              onChanged: (v) => set(() => role = v!),
+                            ),
+                            const SizedBox(height: 12),
+                            if (role != 'admin')
+                              const Text(
+                                'Select at least one branch.',
+                                style: TextStyle(color: muted),
+                              ),
+                            if (role != 'admin')
+                              ...branches.map(
+                                (b) => CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(b['name']),
+                                  value: selected.contains(b['id']),
+                                  onChanged: (v) => set(() {
+                                    if (v == true) {
+                                      selected.add(b['id']);
+                                    } else {
+                                      selected.remove(b['id']);
+                                    }
+                                  }),
+                                ),
+                              ),
+                            if (!['admin', 'tailor'].contains(role)) ...[
+                              const Divider(),
+                              const Text('Permissions granted by Admin'),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Allow refunds'),
+                                value: permissions['refund'] == true,
+                                onChanged: (value) =>
+                                    set(() => permissions['refund'] = value),
+                              ),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Allow cancellations'),
+                                value: permissions['cancel'] == true,
+                                onChanged: (value) =>
+                                    set(() => permissions['cancel'] = value),
+                              ),
+                            ],
+                            if (existing != null)
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Active access'),
+                                value: active,
+                                onChanged: (v) => set(() => active = v),
+                              ),
+                          ],
                         ),
-                        const SizedBox(height: 18),
-                        TextField(
-                          controller: username,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          decoration: InputDecoration(
-                            labelText: 'Username',
-                            helperText:
-                                existing?['username'] == null &&
-                                    existing != null
-                                ? 'Add a username, or keep using the existing email login.'
-                                : '3–50 letters, numbers, dots, hyphens or underscores',
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        TextField(
-                          controller: password,
-                          obscureText: true,
-                          decoration: InputDecoration(
-                            labelText: existing == null
-                                ? 'Initial password (at least 12 characters)'
-                                : 'New password (leave blank to keep current)',
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: role,
-                          decoration: const InputDecoration(labelText: 'Role'),
-                          items:
-                              [
-                                    'reception',
-                                    'tailor',
-                                    'manager',
-                                    'supervisor',
-                                    'admin',
-                                  ]
-                                  .map(
-                                    (r) => DropdownMenuItem(
-                                      value: r,
-                                      child: Text(roleLabel(r)),
-                                    ),
-                                  )
-                                  .toList(),
-                          onChanged: (v) => set(() => role = v!),
-                        ),
-                        const SizedBox(height: 12),
-                        if (role == 'supervisor')
-                          const Text(
-                            'Select all branches this Supervisor can oversee.',
-                            style: TextStyle(color: muted),
-                          ),
-                        if (role != 'admin')
-                          ...branches.map(
-                            (b) => CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(b['name']),
-                              value: selected.contains(b['id']),
-                              onChanged: (v) => set(() {
-                                if (v == true) {
-                                  selected.add(b['id']);
-                                } else {
-                                  selected.remove(b['id']);
-                                }
-                              }),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (error != null)
+                            Semantics(
+                              liveRegion: true,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Text(
+                                  error!,
+                                  style: const TextStyle(color: Colors.red),
+                                ),
+                              ),
+                            ),
+                          FilledButton(
+                            onPressed: saving ? null : submit,
+                            child: Text(
+                              saving ? 'Saving…' : 'Save staff access',
                             ),
                           ),
-                        if (!['admin', 'tailor'].contains(role)) ...[
-                          const Divider(),
-                          const Text('Permissions granted by Admin'),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Allow refunds'),
-                            value: permissions['refund'] == true,
-                            onChanged: (value) =>
-                                set(() => permissions['refund'] = value),
-                          ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Allow cancellations'),
-                            value: permissions['cancel'] == true,
-                            onChanged: (value) =>
-                                set(() => permissions['cancel'] = value),
-                          ),
                         ],
-                        if (existing != null)
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Active access'),
-                            value: active,
-                            onChanged: (v) => set(() => active = v),
-                          ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(ctx, {
-                      'name': name.text,
-                      'username': username.text,
-                      'role': role,
-                      'branches': selected,
-                      'active': active ? 1 : 0,
-                      'password': password.text,
-                      'permissions': role == 'tailor'
-                          ? <String, dynamic>{}
-                          : permissions,
-                      if (existing != null) 'id': existing['id'],
-                    }),
-                    child: const Text('Save staff access'),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
-    if (result != null) {
+    if (result == true && mounted) {
+      notice(
+        existing == null ? 'Staff account created.' : 'Staff access saved.',
+      );
       await run(() async {
-        await Api.post('members', result);
         final data = Json.from(await Api.get('boot'));
         update(() => boot = data);
-        notice('Staff access saved.');
       });
     }
     Future<void>.delayed(const Duration(seconds: 1), () {

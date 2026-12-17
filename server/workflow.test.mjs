@@ -36,7 +36,16 @@ test('username accounts and branch managers retain Admin-only user creation',asy
     await call('tracking?branch=all','manager',undefined,403);
     await call('dashboard?branch=all','manager',undefined,403);
     assert.equal((await call('dashboard?branch=zahra','manager')).totals.total,2400);
-    const tailor=await call('members','admin',{name:'Tailor',username:'tailor.one',password,role:'tailor',branches:['zahra']});
+    const access={name:'Tailor',username:'tailor.one',password,role:'tailor',branches:['zahra']};
+    app.storage.sqlite.exec("CREATE TRIGGER reject_test_credential BEFORE INSERT ON credentials BEGIN SELECT RAISE(ABORT,'credential write failed'); END");
+    await call('members','admin',access,500);
+    assert.equal(app.storage.sqlite.prepare('SELECT id FROM members WHERE username=?').get(access.username),undefined);
+    app.storage.sqlite.exec('DROP TRIGGER reject_test_credential');
+    const tailor=await call('members','admin',access);
+    await login('tailor',access.username);
+    const tailorBoot=await call('boot','tailor');
+    assert.equal(tailorBoot.member.role,'tailor');
+    assert.deepEqual(tailorBoot.branches.map(b=>b.id),['zahra']);
     const assigned=await call('orders/'+sale.id,'manager',{action:'assign',tailorId:tailor.id,version:sale.version});
     await call('tracking/'+sale.id,'manager',{action:'progress',status:'Completed',note:'Cannot skip reception check',version:assigned.version},403);
     const started=await call('tracking/'+sale.id,'manager',{action:'progress',status:'In Progress',version:assigned.version});
