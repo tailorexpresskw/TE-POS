@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {existsSync,statSync,createReadStream} from 'node:fs';
+import {statSync,createReadStream} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createService} from '../lib/service.ts';
@@ -44,10 +44,37 @@ export async function createApp(options={}) {
       }
       if(incoming.method!=='GET'&&incoming.method!=='HEAD'){outgoing.writeHead(405,security);outgoing.end();return;}
       if(url.pathname==='/'){outgoing.writeHead(302,{...security,Location:'/pos/'});outgoing.end();return;}
-      const decoded=decodeURIComponent(url.pathname);const asset=path.resolve(root,'public','.'+decoded+(decoded.endsWith('/')?'index.html':''));const publicRoot=path.join(root,'public');
-      if(!asset.startsWith(publicRoot+path.sep)||!existsSync(asset)||!statSync(asset).isFile()){outgoing.writeHead(404,security);outgoing.end('Not found');return;}
-      outgoing.writeHead(200,{...security,'Content-Type':types[path.extname(asset)]??'application/octet-stream','Cache-Control':'no-cache','Content-Length':statSync(asset).size});
-      if(incoming.method==='HEAD')outgoing.end();else createReadStream(asset).pipe(outgoing);
+      const decoded = decodeURIComponent(url.pathname);
+      const asset = path.resolve(root,'public','.'+decoded+(decoded.endsWith('/')?'index.html':''));
+      const publicRoot = path.join(root,'public');
+      const stat = asset.startsWith(publicRoot+path.sep) ? statSync(asset,{throwIfNoEntry:false}) : undefined;
+      if(!stat?.isFile()){
+        outgoing.writeHead(404,security);
+        outgoing.end('Not found');
+        return;
+      }
+
+      // Revalidate unchanged Flutter assets without sending their bodies again.
+      // A weak validator is valid for both the raw and edge-compressed response.
+      const tag = '"' + stat.size.toString(16) + '-' + stat.mtimeMs.toString(36) + '"';
+      const headers = {
+        ...security,
+        'Content-Type':types[path.extname(asset)]??'application/octet-stream',
+        'Cache-Control':'no-cache',
+        'ETag':'W/'+tag,
+      };
+      const validators = String(incoming.headers['if-none-match']??'').split(',');
+      if(validators.some(value => {
+        const candidate = value.trim();
+        return candidate === '*' || candidate.replace(/^W\//,'') === tag;
+      })){
+        outgoing.writeHead(304,headers);
+        outgoing.end();
+        return;
+      }
+      outgoing.writeHead(200,{...headers,'Content-Length':stat.size});
+      if(incoming.method==='HEAD')outgoing.end();
+      else createReadStream(asset).pipe(outgoing);
     }catch(error){outgoing.writeHead(error.status??500,{...security,'Content-Type':'application/json','Cache-Control':'no-store'});outgoing.end(JSON.stringify({error:error.status?error.message:'The request could not be completed.'}));if(!error.status)console.error(error);}
   });
   return {server,auth,storage,push,shifts,deliveries,close:async()=>{if(server.listening)await new Promise(resolve=>server.close(resolve));await deliveries.close();await push.close();storage.sqlite.close();}};

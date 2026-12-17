@@ -1,3 +1,7 @@
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {createApp} from './index.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -25,4 +29,36 @@ test('PWA install assets and service worker keep business data online and notifi
   assert.equal(shown[0].options.tag,'notice-1');assert.ok(!JSON.stringify(shown).includes('PRIVATE CUSTOMER DETAILS'));
   handlers.notificationclick({notification:{close(){}},waitUntil:p=>pending=p});await pending;
   assert.equal(focused,true);assert.equal(messages[0].type,'open-notifications');
+});
+
+
+test('POS assets can revalidate and session data still bypasses caches', async ()=>{
+  const dataDirectory=mkdtempSync(path.join(tmpdir(),'te-pos-pwa-'));
+  const app=await createApp({dataDirectory,production:false,push:false});
+  try{
+    await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+    const origin='http://127.0.0.1:'+app.server.address().port;
+    const asset=origin+'/pos/flutter_bootstrap.js';
+    const first=await fetch(asset);
+    assert.equal(first.status,200);
+    const tag=first.headers.get('etag');
+    assert.match(tag,/^W\/".+"$/);
+    const bytes=await first.text();
+    assert.ok(bytes.includes('main.dart.js'));
+    const cached=await fetch(asset,{headers:{'If-None-Match':'"old-version", '+tag.slice(2)}});
+    assert.equal(cached.status,304);
+    assert.equal(await cached.text(),'');
+    assert.equal(cached.headers.get('etag'),tag);
+    const changed=await fetch(asset,{method:'HEAD',headers:{'If-None-Match':'"old-version"'}});
+    assert.equal(changed.status,200);
+    assert.equal(Number(changed.headers.get('content-length')),Buffer.byteLength(bytes));
+    const html=await (await fetch(origin+'/pos/')).text();
+    assert.ok(html.includes('rel="preload" href="main.dart.js" as="script"'));
+    const auth=await fetch(origin+'/api/auth/status',{headers:{'If-None-Match':'*'}});
+    assert.equal(auth.status,200);
+    assert.equal(auth.headers.get('cache-control'),'no-store');
+    assert.equal(auth.headers.get('etag'),null);
+  }finally{
+    await app.close();
+  }
 });
