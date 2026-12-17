@@ -5,7 +5,7 @@ extension Management on AppState {
     if (!isAdmin) {
       return empty('Administrator access required.', icon: Icons.lock_outline);
     }
-    return FutureBuilder<dynamic>(
+    final content = FutureBuilder<dynamic>(
       future: Api.get('admin?from=$from&to=$to'),
       builder: (context, snapshot) {
         if (snapshot.hasError) return empty(snapshot.error.toString());
@@ -14,6 +14,7 @@ extension Management on AppState {
         }
         final data = Json.from(snapshot.data);
         final members = AppState.maps(data['members']);
+        final membersById = {for (final staff in members) staff['id']: staff};
         final audit = AppState.maps(data['audit']);
         final summary = AppState.maps(data['summary']);
         return SingleChildScrollView(
@@ -162,16 +163,7 @@ extension Management on AppState {
                   children: [
                     const Text('Audit trail', style: TextStyle(fontSize: 18)),
                     const SizedBox(height: 15),
-                    ...audit.map(
-                      (a) => ListTile(
-                        dense: true,
-                        title: Text(a['action']),
-                        subtitle: Text(
-                          '${displayDate(a['created_at'])} · ${a['branch']} · ${a['actor']}\n${a['detail']}',
-                        ),
-                        isThreeLine: true,
-                      ),
-                    ),
+                    ...audit.map((entry) => auditTile(entry, membersById)),
                     if (audit.isEmpty) empty('No activity yet'),
                   ],
                 ),
@@ -180,6 +172,101 @@ extension Management on AppState {
           ),
         );
       },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: FilledButton.icon(
+              onPressed: () => inviteStaff(initialRole: 'tailor'),
+              icon: const Icon(Icons.person_add_outlined, size: 18),
+              label: const Text('Add tailor'),
+            ),
+          ),
+        ),
+        Expanded(child: content),
+      ],
+    );
+  }
+
+  Widget auditTile(Json entry, Map<dynamic, Json> membersById) {
+    final action = entry['action'];
+    final date = displayDate(entry['created_at']);
+    final staff = membersById[entry['entity']];
+    final staffName = staff?['name'] ?? 'Staff account';
+    final rawDetail = entry['detail'];
+    Json detail = {};
+    if (rawDetail is String &&
+        rawDetail.isNotEmpty &&
+        (action == 'security.off_shift' ||
+            action == 'staff.shift_updated' ||
+            action == 'staff.updated')) {
+      try {
+        final decoded = jsonDecode(rawDetail);
+        if (decoded is Map) detail = Json.from(decoded);
+      } on FormatException {
+        // Older audit records can contain plain text.
+      }
+    }
+
+    if (action == 'security.off_shift') {
+      final source = detail['source'];
+      final title = switch (source) {
+        'login' => 'Sign-in blocked by working hours',
+        'branch' => 'Branch access blocked by working hours',
+        _ => 'Access blocked by working hours',
+      };
+      final attemptedBranch = detail['attemptedBranch'];
+      final branchName = branches
+          .where((branch) => branch['id'] == attemptedBranch)
+          .firstOrNull?['name'];
+      return ListTile(
+        dense: true,
+        title: Text(title),
+        subtitle: Text([date, staffName, ?branchName].join(' · ')),
+        trailing: staff != null && staff['role'] != 'admin'
+            ? IconButton(
+                tooltip: 'Working hours for $staffName',
+                icon: const Icon(Icons.schedule),
+                onPressed: () => editWorkingHours(staff),
+              )
+            : null,
+      );
+    }
+    final summary = switch (action) {
+      'staff.shift_updated' when detail['enabled'] is bool => (
+        detail['enabled'] == true
+            ? 'Working hours saved'
+            : 'Working hours restriction turned off',
+        staffName,
+      ),
+      'staff.updated' when detail['role'] is String => (
+        'Staff access saved',
+        '${detail['username'] ?? staffName} · ${roleLabel(detail['role'])}',
+      ),
+      _ => null,
+    };
+    if (summary != null) {
+      final actor = membersById[entry['actor']]?['name'] ?? entry['actor'];
+      return ExpansionTile(
+        dense: true,
+        title: Text(summary.$1),
+        subtitle: Text('$date · ${summary.$2} · Saved by $actor'),
+        expandedAlignment: Alignment.centerLeft,
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [SelectableText(rawDetail)],
+      );
+    }
+    return ListTile(
+      dense: true,
+      title: Text(action),
+      subtitle: Text(
+        '$date · ${entry['branch']} · ${entry['actor']}\n$rawDetail',
+      ),
+      isThreeLine: true,
     );
   }
 
@@ -202,7 +289,11 @@ extension Management on AppState {
     });
   }
 
-  Future<void> inviteStaff({Json? existing}) async {
+  Future<void> inviteStaff({
+    Json? existing,
+    String initialRole = 'reception',
+  }) async {
+    final addingTailor = existing == null && initialRole == 'tailor';
     final selected = existing != null
         ? List<String>.from(
             jsonDecode(existing['branches']),
@@ -211,7 +302,7 @@ extension Management on AppState {
     final name = TextEditingController(text: existing?['name'] ?? '');
     final username = TextEditingController(text: existing?['username'] ?? '');
     final password = TextEditingController();
-    String role = existing?['role'] ?? 'reception';
+    String role = existing?['role'] ?? initialRole;
     bool active = existing?['active'] != 0;
     final storedPermissions = existing?['permissions'];
     final permissions = Json.from(
@@ -294,7 +385,9 @@ extension Management on AppState {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     modalHeader(
-                      existing == null
+                      addingTailor
+                          ? 'Add tailor account'
+                          : existing == null
                           ? 'Add staff access'
                           : 'Edit staff access',
                       ctx,
@@ -357,7 +450,9 @@ extension Management on AppState {
                                         ),
                                       )
                                       .toList(),
-                              onChanged: (v) => set(() => role = v!),
+                              onChanged: addingTailor
+                                  ? null
+                                  : (v) => set(() => role = v!),
                             ),
                             const SizedBox(height: 12),
                             if (role != 'admin')
@@ -444,7 +539,11 @@ extension Management on AppState {
     );
     if (result == true && mounted) {
       notice(
-        existing == null ? 'Staff account created.' : 'Staff access saved.',
+        existing != null
+            ? 'Staff access saved.'
+            : role == 'tailor'
+            ? 'Tailor account created.'
+            : 'Staff account created.',
       );
       await run(() async {
         final data = Json.from(await Api.get('boot'));

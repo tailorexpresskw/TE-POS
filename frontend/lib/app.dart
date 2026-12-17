@@ -156,8 +156,11 @@ class AppState extends State<PosApp> {
       keypad = '',
       brand = 'All',
       invoiceKind = 'sale';
-  static int entryScreen(Uri uri) =>
-      uri.queryParameters['view'] == 'tracking' ? 7 : 0;
+  static int entryScreen(Uri uri) => switch (uri.queryParameters['view']) {
+    'tracking' => 7,
+    'staff' => 6,
+    _ => 0,
+  };
 
   int screen = entryScreen(Uri.base);
   int selected = -1, discount = 0, extra = 0, cartTab = 0;
@@ -327,6 +330,7 @@ class AppState extends State<PosApp> {
           unreadNotifications = 0;
         }
         boot = data;
+        if (screen == 6 && !isAdmin) screen = 0;
         if (!isAdmin &&
             trackingBranch != 'all' &&
             !branches.any((b) => b['id'] == trackingBranch)) {

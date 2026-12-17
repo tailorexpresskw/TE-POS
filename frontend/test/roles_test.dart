@@ -7,12 +7,18 @@ import 'package:tailor_express_pos/api.dart';
 import 'package:tailor_express_pos/app.dart';
 
 void main() {
-  test('the tracking link selects Tracking at sign-in', () {
+  test('direct links select Tracking and Administration at sign-in', () {
     expect(
       AppState.entryScreen(
         Uri.parse('https://te-pos.onrender.com/pos/?view=tracking'),
       ),
       7,
+    );
+    expect(
+      AppState.entryScreen(
+        Uri.parse('https://te-pos.onrender.com/pos/?view=staff'),
+      ),
+      6,
     );
     expect(
       AppState.entryScreen(Uri.parse('https://te-pos.onrender.com/pos/')),
@@ -165,7 +171,29 @@ void main() {
               data = savedBranch;
               break;
             case '/api/admin':
-              data = {'members': [], 'audit': [], 'summary': []};
+              data = {
+                'members': [
+                  {
+                    'id': 'tailor-1',
+                    'name': 'Test Tailor',
+                    'username': 'test.tailor',
+                    'role': 'tailor',
+                    'active': 1,
+                    'branches': '["zahra"]',
+                  },
+                ],
+                'audit': [
+                  {
+                    'action': 'security.off_shift',
+                    'actor': 'tailor-1',
+                    'entity': 'tailor-1',
+                    'detail':
+                        '{"source":"login","reason":"Outside scheduled shift"}',
+                    'created_at': '2026-11-02T10:00:00Z',
+                  },
+                ],
+                'summary': [],
+              };
               break;
             case '/api/data':
               data = {'orders': [], 'payments': [], 'expenses': []};
@@ -339,8 +367,18 @@ void main() {
           expect(savedMember?['role'], 'supervisor');
           expect(savedMember?['branches'], ['zahra', 'avenues']);
           expect(savedMember?['permissions'], {'refund': true, 'cancel': true});
-          final tailorSave = appState.inviteStaff();
+          appState.update(() => appState.screen = 6);
           await tester.pumpAndSettle();
+          final blockedLogin = find.text('Sign-in blocked by working hours');
+          await tester.ensureVisible(blockedLogin);
+          expect(blockedLogin.hitTestable(), findsOneWidget);
+          expect(
+            find.textContaining('· Test Tailor').hitTestable(),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('Add tailor'));
+          await tester.pumpAndSettle();
+          expect(find.text('Add tailor account'), findsOneWidget);
           await tester.enterText(fields.at(0), 'New Tailor');
           await tester.enterText(fields.at(1), 'taken.tailor');
           await tester.enterText(fields.at(2), 'a-long-test-password');
@@ -348,11 +386,10 @@ void main() {
             of: dialog,
             matching: find.byType(DropdownButtonFormField<String>),
           );
-          await tester.ensureVisible(roleField);
-          await tester.tap(roleField);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Tailor').last);
-          await tester.pumpAndSettle();
+          expect(
+            tester.state<FormFieldState<String>>(roleField).value,
+            'tailor',
+          );
           await tester.tap(find.text('Save staff access'));
           await tester.pumpAndSettle();
           expect(
@@ -371,13 +408,11 @@ void main() {
           await tester.enterText(fields.at(1), 'new.tailor');
           await tester.tap(find.text('Save staff access'));
           await tester.pumpAndSettle();
-          await tailorSave;
+          expect(dialog, findsNothing);
           expect(savedMember?['username'], 'new.tailor');
           expect(savedMember?['role'], 'tailor');
           expect(savedMember?['branches'], ['zahra']);
           expect(savedMember?['permissions'], isEmpty);
-          appState.update(() => appState.screen = 6);
-          await tester.pumpAndSettle();
           await tester.ensureVisible(find.text('Add branch'));
           await tester.tap(find.text('Add branch'));
           await tester.pumpAndSettle();
