@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { sqliteTable, text, integer, index, check } from 'drizzle-orm/sqlite-core';
 export const branches = sqliteTable('branches', {
   id: text('id').primaryKey(), name: text('name').notNull().unique(),
   code: text('code').notNull().unique(), active: integer('active').notNull().default(1),
@@ -13,6 +14,24 @@ export const members = sqliteTable('members', {
 export const customers = sqliteTable('customers', {
   id: text('id').primaryKey(), name: text('name').notNull(), phone: text('phone').notNull(), address: text('address').notNull().default(''), createdAt: text('created_at').notNull(),
 });
+export const customerAddresses = sqliteTable('customer_addresses', {
+  id:text('id').primaryKey(),customerId:text('customer_id').notNull().references(()=>customers.id),
+  label:text('label').notNull(),address:text('address').notNull(),
+}, table=>[index('customer_addresses_customer').on(table.customerId)]);
+export const customerPortalLinks = sqliteTable('customer_portal_links', {
+  customerId:text('customer_id').primaryKey().references(()=>customers.id),
+  tokenHash:text('token_hash').notNull().unique(),expiresAt:text('expires_at').notNull(),
+});
+export const discountCodes = sqliteTable('discount_codes', {
+  id:text('id').primaryKey(),name:text('name').notNull(),sponsor:text('sponsor').notNull().default(''),
+  percent:integer('percent').notNull(),active:integer('active').notNull().default(1),
+}, table=>[
+  check('discount_codes_percent_range',sql`${table.percent} BETWEEN 1 AND 100`),
+  check('discount_codes_active_values',sql`${table.active} IN (0,1)`),
+]);
+export const memberPreferences = sqliteTable('member_preferences', {
+  memberId:text('member_id').primaryKey().references(()=>members.id),theme:text('theme').notNull(),
+}, table=>[check('member_preferences_theme_values',sql`${table.theme} IN ('system','light','dark')`)]);
 export const orders = sqliteTable('orders', {
   id: text('id').primaryKey(), branch: text('branch').notNull(), bill: text('bill').notNull().unique(), kind: text('kind').notNull(),
   customerId: text('customer_id'), customerName: text('customer_name').notNull(), phone: text('phone').notNull().default(''), address: text('address').notNull().default(''),
@@ -66,7 +85,7 @@ export const expenses = sqliteTable('expenses', {
 });
 export const audit = sqliteTable('audit', {
   id: text('id').primaryKey(), branch: text('branch').notNull(), actor: text('actor').notNull(), action: text('action').notNull(), entity: text('entity').notNull(), detail: text('detail').notNull(), createdAt: text('created_at').notNull(),
-});
+}, table=>[index('audit_created_at').on(table.createdAt)]);
 export const prices = sqliteTable('prices', {id: text('id').primaryKey(), price: integer('price').notNull(), active: integer('active').notNull().default(1)});
 export const jobEvents=sqliteTable('job_events',{
   id:text('id').primaryKey(),orderId:text('order_id').notNull().references(()=>orders.id),branch:text('branch').notNull(),

@@ -91,10 +91,10 @@ try{
   await click('Inventory delivery connection');await wait(has('Save branch mappings'));await screenshot('inventory-connection');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(300);await screenshot('inventory-connection-phone');await click('Close');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  await click('Off-shift alerts');await wait(has('Scheduled day off')+'||'+has('Outside scheduled shift'));await screenshot('admin-shift-alerts');
+  await click('Analysis');await click('Alert history');await click('Off-shift alerts');await wait(has('Scheduled day off')+'||'+has('Outside scheduled shift'));await screenshot('admin-shift-alerts');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(400);await screenshot('admin-shift-alerts-phone');await click('Close');
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  await click('Working hours for QA Off-shift Reception');await wait(has('Save working hours'));await screenshot('admin-working-hours');
+  await click('Administration');await click('Working hours for QA Off-shift Reception');await wait(has('Save working hours'));await screenshot('admin-working-hours');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(400);await screenshot('admin-working-hours-phone');
   await click('Add weekly period');await wait(has('Use shift period'));await screenshot('admin-shift-period-phone');await click('Use shift period');
   await click('Add dated exception');await wait(has('Use dated exception'));await screenshot('admin-shift-exception-phone');await click('Use dated exception');

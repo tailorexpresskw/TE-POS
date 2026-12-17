@@ -99,6 +99,13 @@
       "when": 1797507163233,
       "tag": "0013_invoice_signatures",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797529429375,
+      "tag": "0014_pos_operations",
+      "breakpoints": true
     }
   ]
 }

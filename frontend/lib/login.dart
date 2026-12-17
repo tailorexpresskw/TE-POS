@@ -37,6 +37,7 @@ extension Account on AppState {
         if (e.code != 'SHIFT_BLOCKED' && e.status != 401) rethrow;
       }
       Api.invalidatePendingRequests();
+      posThemeMode.value = ThemeMode.system;
       await Api.post('auth/logout', {});
       update(() {
         authenticated = false;

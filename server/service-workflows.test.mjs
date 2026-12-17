@@ -1,10 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {strFromU8,unzipSync} from 'fflate';
 import path from 'node:path';
 import {createApp} from './index.mjs';
 
-async function fixture(){
+async function fixture(extraStaff=[]){
+
   const app=await createApp({dataDirectory:path.resolve('outputs','services-'+randomUUID()),production:false,push:false});
   await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${app.server.address().port}`,password='Test-only-'+randomUUID(),cookies={},members={};
@@ -14,7 +16,7 @@ async function fixture(){
   }
   async function login(username){const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});assert.equal(response.status,200);cookies[username]=response.headers.get('set-cookie').split(';')[0];}
   await app.auth.createOwner({name:'Admin',username:'admin',password});await login('admin');
-  for(const [name,role,branch]of [['reception','reception','zahra'],['tailora','tailor','zahra'],['tailorb','tailor','zahra'],['manager','manager','zahra'],['supervisor','supervisor','zahra'],['other','reception','avenues']]){
+  for(const [name,role,branch]of [['reception','reception','zahra'],['tailora','tailor','zahra'],['tailorb','tailor','zahra'],['manager','manager','zahra'],['supervisor','supervisor','zahra'],['other','reception','avenues'],...extraStaff]){
     members[name]=(await call('members','admin',{name,username:name,role,branches:[branch],password})).id;await login(name);
   }
   const invoice=(extra={})=>({id:randomUUID(),branch:'zahra',kind:'sale',lines:[{id:'1001',qty:2,price:2000,note:'Two skirts'},{id:'1001',qty:1,price:2000,note:'Third skirt'}],payments:[],...extra});
@@ -23,6 +25,74 @@ async function fixture(){
   async function finish(id,user,taskId){await action(id,user,{action:'progress',taskIds:[taskId],status:'In Progress'});await action(id,user,{action:'progress',taskIds:[taskId],status:'Awaiting Review'});return action(id,'reception',{action:'review',taskIds:[taskId],approved:true});}
   return {app,base,cookies,members,call,invoice,detail,action,finish};
 }
+
+test('Ready, accounting, payment reconciliation, customer tracking and monthly Excel',async()=>{
+  const {app,base,cookies,members,call,invoice}=await fixture([['accountant','accounting','zahra']]);
+  try {
+    await call('discount-codes','reception',{id:'sponsor20',name:'Club',percent:20},403);
+    await call('discount-codes','admin',{id:'Sponsor20',name:'Club',sponsor:'Sponsor',percent:20});
+    assert.ok((await call('coupons','reception')).some(code=>code.id==='sponsor20'));
+    const customer=await call('customers','reception',{name:'Portal Test',phone:'55551234',address:'Primary address'});
+    const separateCustomer=await call('customers','other',{name:'Separate Customer'});
+    const addresses='customers/'+customer.id+'/addresses';
+    const home=await call(addresses,'reception',{action:'save',label:'Home',address:'Street 1',branch:'zahra'});
+    await call(addresses,'reception',{action:'save',label:'Office',address:'Street 2',branch:'zahra'});
+    await call(addresses,'reception',{action:'save',id:home.id,label:'Home',address:'Street 3',branch:'zahra'});
+    await call('customers/'+separateCustomer.id+'/addresses','reception',{action:'remove',id:home.id,branch:'zahra'});
+    const sale=await call('orders','reception',invoice({customerId:customer.id,coupon:'SPONSOR20',tailorId:members.tailora,
+      payments:[{amount:3000,method:'Upay'},{amount:1800,method:'K-NET'}]}));
+    await call('orders','other',invoice({branch:'avenues',customerId:separateCustomer.id}));
+    await call('orders/'+sale.id+'/ready','other',{version:sale.version},403);
+    await call('orders/'+sale.id+'/ready','tailorb',{version:sale.version},403);
+    await call('orders/'+sale.id+'/ready','accountant',{version:sale.version},409);
+    await call('orders/'+sale.id+'/ready','reception',{version:sale.version});
+    const ready=await call('orders/'+sale.id,'accountant');
+    assert.equal(ready.order.status,'Prepared');
+    assert.equal(ready.order.total,4800);
+    assert.equal(ready.payments.length,2);
+    await call('orders/'+sale.id,'accountant',{action:'payment',amount:1,version:ready.order.version},403);
+    await call('data?branch=avenues','accountant',undefined,403);
+    await call('expenses','accountant',{branch:'zahra',amount:100},403);
+    await call('expenses','reception',{id:randomUUID(),branch:'zahra',category:'Supplies',description:'Supplies',amount:200,method:'Upay'});
+    const daily=await call('today-sales?branch=zahra','accountant');
+    assert.equal(daily.totals.sales,4800);
+    assert.equal(daily.methods.find(row=>row.method==='Upay').expected,2800);
+    assert.equal(daily.methods.find(row=>row.method==='K-NET').expected,1800);
+    const history=await call('customers/'+customer.id+'?branch=zahra','reception');
+    assert.deepEqual(history.customer.addresses.map(a=>a.address),['Street 3','Street 2']);
+    assert.equal(history.summary.points,960);
+    await call('customers/'+customer.id+'/portal','reception',{action:'issue',branch:'zahra'},403);
+    const link=await call('customers/'+customer.id+'/portal','admin',{action:'issue',branch:'zahra'});
+    const portal=await call('customer-portal','anonymous',{token:link.token});
+    assert.equal(portal.points,960);
+    assert.deepEqual(portal.orders.map(row=>row.bill),[sale.bill]);
+    assert.ok(!JSON.stringify(portal).includes(customer.phone));
+    await call('customers/'+customer.id+'/portal','admin',{action:'revoke',branch:'zahra'});
+    await call('customer-portal','anonymous',{token:link.token},404);
+    await call('preferences','accountant',{theme:'dark'});
+    assert.equal((await call('boot','accountant')).theme,'dark');
+    assert.equal((await call('boot','reception')).theme,'system');
+
+    await call('analysis','accountant',undefined,403);
+    const analysis=await call('analysis');
+    assert.ok(analysis.services.some(service=>service.code==='1001'&&service.quantity===6));
+    const response=await fetch(base+'/api/analysis/export',{headers:{Cookie:cookies.admin}});
+    assert.equal(response.status,200);
+    assert.match(response.headers.get('content-type'),/spreadsheetml/);
+    const archive=unzipSync(new Uint8Array(await response.arrayBuffer()));
+    const report=strFromU8(archive['xl/workbook.xml']);
+    for(const sheet of ['Invoices','Payments','Expenses','Staff work','User changes','Deliveries','Top services','Alert history']){
+      assert.ok(report.includes('name="'+sheet+'"'));
+    }
+    assert.ok(strFromU8(archive['xl/worksheets/sheet2.xml']).includes('Upay'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet5.xml']).includes('discount.updated'));
+    await call('orders/'+sale.id,'admin',{
+      action:'refund',id:randomUUID(),version:ready.order.version,lines:[{index:0,qty:1}],
+      reason:'Customer returned one service',method:'Upay',
+    });
+    assert.equal((await call('customers/'+customer.id+'?branch=zahra','reception')).summary.points,640);
+  }finally{await app.close();}
+});
 
 test('split services, reception quality checks and fault/no-fault backjob credits',async()=>{
   const f=await fixture(),{app,call,members,invoice,detail,action,finish}=f;

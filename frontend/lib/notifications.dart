@@ -8,7 +8,9 @@ extension NotificationInbox on AppState {
       final data = Json.from(await Api.get('notifications'));
       if (mounted && authenticated && member['id'] == user) {
         update(() {
-          notificationItems = AppState.maps(data['items']);
+          notificationItems = AppState.maps(
+            data['items'],
+          ).where((item) => (item['read_at'] ?? '') == '').toList();
           unreadNotifications = (data['unread'] as num?)?.toInt() ?? 0;
         });
       }
@@ -152,6 +154,15 @@ extension NotificationInbox on AppState {
                 ],
               ),
               const Divider(height: 30),
+              if (isAdmin)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    goScreen(8);
+                  },
+                  icon: const Icon(Icons.history),
+                  label: const Text('Alert history in Analysis'),
+                ),
               if (notificationItems.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(16),

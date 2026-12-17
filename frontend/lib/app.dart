@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show min;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'api.dart';
 import 'whatsapp.dart';
@@ -23,6 +24,8 @@ part 'shifts.dart';
 part 'deliveries.dart';
 part 'input_controls.dart';
 part 'home_service.dart';
+part 'business.dart';
+part 'customer_portal.dart';
 
 const mint = Color(0xffabdabb),
     green = Color(0xff22bf74),
@@ -33,62 +36,92 @@ const mint = Color(0xffabdabb),
 void main() => runApp(const PosRoot());
 
 final posMessenger = GlobalKey<ScaffoldMessengerState>();
+final posThemeMode = ValueNotifier(ThemeMode.system);
+
+bool darkMode(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark;
+Color posSurface(BuildContext context) => Theme.of(context).colorScheme.surface;
+Color posText(BuildContext context) => Theme.of(context).colorScheme.onSurface;
+Color posBorder(BuildContext context) =>
+    darkMode(context) ? Theme.of(context).colorScheme.outlineVariant : line;
 
 class PosRoot extends StatelessWidget {
   const PosRoot({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Tailor Express POS',
-    debugShowCheckedModeBanner: false,
-    scaffoldMessengerKey: posMessenger,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: green,
-        primary: green,
-        surface: Colors.white,
-      ),
-      scaffoldBackgroundColor: bg,
-      fontFamily: 'Roboto',
-      fontFamilyFallback: const ['NotoSansArabic'],
-      textTheme: ThemeData.light().textTheme.apply(
-        bodyColor: ink,
-        displayColor: ink,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        isDense: true,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(5),
-          borderSide: const BorderSide(color: line),
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: posThemeMode,
+    builder: (context, mode, _) => MaterialApp(
+      title: 'Tailor Express POS',
+      themeMode: mode,
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: green,
+          brightness: Brightness.dark,
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(5),
-          borderSide: const BorderSide(color: line),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 13,
-          vertical: 14,
+        fontFamily: 'Roboto',
+        fontFamilyFallback: const ['NotoSansArabic'],
+        inputDecorationTheme: const InputDecorationTheme(
+          border: OutlineInputBorder(),
         ),
       ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: ink,
-          side: const BorderSide(color: line),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: posMessenger,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: green,
+          primary: green,
+          surface: Colors.white,
         ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        scaffoldBackgroundColor: bg,
+        fontFamily: 'Roboto',
+        fontFamilyFallback: const ['NotoSansArabic'],
+        textTheme: ThemeData.light().textTheme.apply(
+          bodyColor: ink,
+          displayColor: ink,
         ),
+        inputDecorationTheme: InputDecorationTheme(
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(5),
+            borderSide: const BorderSide(color: line),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(5),
+            borderSide: const BorderSide(color: line),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 13,
+            vertical: 14,
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: ink,
+            side: const BorderSide(color: line),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(5),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          ),
+        ),
+        dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
+        dividerColor: line,
       ),
-      dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
-      dividerColor: line,
+      home: Uri.base.queryParameters['view'] == 'customer'
+          ? CustomerPortal(token: Uri.base.fragment)
+          : const PosApp(),
     ),
-    home: const PosApp(),
   );
 }
 
@@ -159,6 +192,7 @@ class AppState extends State<PosApp> {
   static int entryScreen(Uri uri) => switch (uri.queryParameters['view']) {
     'tracking' => 7,
     'staff' => 6,
+    'analysis' => 8,
     _ => 0,
   };
 
@@ -174,6 +208,9 @@ class AppState extends State<PosApp> {
       member['role'] == 'manager' ||
       member['role'] == 'supervisor';
   bool get isAdmin => member['role'] == 'admin';
+  bool get isAccounting => member['role'] == 'accounting';
+  Future<dynamic>? todaySalesRequest, analysisRequest;
+  String? todaySalesKey, analysisKey;
   bool get isMultiBranch => isAdmin || member['role'] == 'supervisor';
   bool get isTailor => member['role'] == 'tailor';
   bool get canReviewWork =>
@@ -181,7 +218,8 @@ class AppState extends State<PosApp> {
   bool get canApproveDelivery =>
       isAdmin ||
       ['supervisor', 'reception', 'cashier'].contains(member['role']);
-  bool get canSetWorkStatus => canApproveDelivery;
+  bool get canSetWorkStatus =>
+      canApproveDelivery || member['role'] == 'manager';
   bool canOperate(String action) =>
       isAdmin ||
       (!isTailor && (member['permissions'] as Map? ?? {})[action] == true);
@@ -330,7 +368,13 @@ class AppState extends State<PosApp> {
           unreadNotifications = 0;
         }
         boot = data;
-        if (screen == 6 && !isAdmin) screen = 0;
+        if ((screen == 6 || screen == 8) && !isAdmin) screen = 0;
+        if (isAccounting && ![0, 3, 5].contains(screen)) screen = 0;
+        posThemeMode.value = switch (data['theme']) {
+          'light' => ThemeMode.light,
+          'dark' => ThemeMode.dark,
+          _ => ThemeMode.system,
+        };
         if (!isAdmin &&
             trackingBranch != 'all' &&
             !branches.any((b) => b['id'] == trackingBranch)) {
@@ -369,6 +413,19 @@ class AppState extends State<PosApp> {
   Future<void> loadData() async {
     if (branch == null) return;
     final target = branch!['id'];
+    todaySalesRequest = null;
+    if (isAccounting) {
+      final data = Json.from(
+        await Api.get('data?branch=$target&from=$from&to=$to'),
+      );
+      if (branch?['id'] != target || !isAccounting) return;
+      update(() {
+        orders = maps(data['orders']);
+        payments = maps(data['payments']);
+        expenses = maps(data['expenses']);
+      });
+      return;
+    }
     final trackingTarget = isMultiBranch
         ? (screen == 7 ? trackingBranch : 'all')
         : target;
@@ -867,7 +924,7 @@ class AppState extends State<PosApp> {
                       : screen == 2
                       ? cashier()
                       : screen == 0
-                      ? dashboard()
+                      ? (isAccounting ? accountingDashboard() : dashboard())
                       : screen == 1
                       ? records(quotations: true)
                       : screen == 3
@@ -876,6 +933,8 @@ class AppState extends State<PosApp> {
                       ? expensesScreen()
                       : screen == 5
                       ? reports()
+                      : screen == 8
+                      ? analysisPage()
                       : management(),
                 ),
                 if (screen != 2)
@@ -921,9 +980,11 @@ class AppState extends State<PosApp> {
   Widget header() => Container(
     height: 62,
     padding: const EdgeInsets.symmetric(horizontal: 18),
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      border: Border(bottom: BorderSide(color: line)),
+    decoration: BoxDecoration(
+      color: posSurface(context),
+      border: darkMode(context)
+          ? null
+          : const Border(bottom: BorderSide(color: line)),
     ),
     child: Row(
       children: [
@@ -998,7 +1059,10 @@ class AppState extends State<PosApp> {
             }
             if (v == 'refresh') run(loadData);
             if (v == 'admin') update(() => screen = 6);
+            if (v == 'analysis') goScreen(8);
             if (v == 'password') changePassword();
+            if (v == 'display') displaySettings();
+            if (v == 'customers') selectCustomer(directory: true);
             if (v == 'install') browser.installApp().then(notice);
             if (v == 'notifications') openNotifications();
             if (v == 'language') update(() => arabic = !arabic);
@@ -1009,6 +1073,9 @@ class AppState extends State<PosApp> {
               child: Text(member['name'] ?? 'Account'),
             ),
             const PopupMenuItem(value: 'refresh', child: Text('Refresh data')),
+            const PopupMenuItem(value: 'display', child: Text('Display theme')),
+            if (!isTailor && !isAccounting && branch != null)
+              const PopupMenuItem(value: 'customers', child: Text('Customers')),
             if (MediaQuery.sizeOf(context).width < 450)
               PopupMenuItem(
                 value: 'language',
@@ -1024,6 +1091,8 @@ class AppState extends State<PosApp> {
               value: 'notifications',
               child: Text('Notifications'),
             ),
+            if (isAdmin)
+              const PopupMenuItem(value: 'analysis', child: Text('Analysis')),
             if (isAdmin)
               const PopupMenuItem(
                 value: 'admin',
@@ -1050,6 +1119,7 @@ class AppState extends State<PosApp> {
       'Reports',
       'Administration',
       isTailor ? 'My Tracking' : 'Tracking',
+      'Analysis',
     ];
     final icons = [
       Icons.dashboard_outlined,
@@ -1060,10 +1130,11 @@ class AppState extends State<PosApp> {
       Icons.assessment_outlined,
       Icons.settings_outlined,
       Icons.content_cut,
+      Icons.insights_outlined,
     ];
     return Container(
       height: 49,
-      color: Colors.white,
+      color: posSurface(context),
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -1071,6 +1142,8 @@ class AppState extends State<PosApp> {
           for (final i
               in (isTailor
                   ? [0, 7]
+                  : isAccounting
+                  ? [0, 3, 5]
                   : MediaQuery.sizeOf(context).width < 600
                   ? [2, 0, 3, 7, 1, 4, 5]
                   : [0, 1, 2, 3, 7, 4, 5]))
@@ -1078,7 +1151,7 @@ class AppState extends State<PosApp> {
               padding: const EdgeInsets.only(right: 8),
               child: TextButton.icon(
                 style: TextButton.styleFrom(
-                  foregroundColor: ink,
+                  foregroundColor: screen == i ? ink : posText(context),
                   backgroundColor: screen == i ? mint : Colors.transparent,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(5),
@@ -1088,6 +1161,12 @@ class AppState extends State<PosApp> {
                 icon: Icon(icons[i], size: 17),
                 label: Text(names[i]),
               ),
+            ),
+          if (isAdmin)
+            TextButton.icon(
+              onPressed: () => goScreen(8),
+              icon: Icon(icons[8], size: 17),
+              label: Text(names[8]),
             ),
           if (isAdmin)
             TextButton.icon(
@@ -1132,20 +1211,22 @@ Widget modalHeader(String title, BuildContext ctx, {bool close = true}) =>
       ),
     );
 Widget panel(Widget child, {EdgeInsets padding = const EdgeInsets.all(20)}) =>
-    Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(6),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0d202035),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
+    Builder(
+      builder: (context) => Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: posSurface(context),
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0d202035),
+              blurRadius: 8,
+              offset: Offset(0, 3),
+            ),
+          ],
+        ),
+        child: child,
       ),
-      child: child,
     );
 Widget empty(String label, {IconData icon = Icons.inbox_outlined}) => Center(
   child: Padding(

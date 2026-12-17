@@ -46,6 +46,7 @@ export function createTracking(deps:WorkflowDeps){
       lines:lines.map((l:Row,i:number)=>({id:l.id,name:l.name,category:l.category,qty:l.qty,note:l.note,line_index:i})).filter((l:Row)=>!member||member.role!=='tailor'||indices.has(l.line_index)),
       tasks:work,notes:row.notes,due_date:row.due_date,tailor_id:row.tailor_id,tailor_name:names.join(', '),
       unassigned_count:work.filter(w=>!w.tailor_id&&w.status!=='Cancelled').length,
+      order_status:row.status,ready_eligible:row.job_status==='Completed',
       review_count:work.filter(w=>w.status==='Awaiting Review').length,
       job_status:member?.role==='tailor'?aggregate(work):row.job_status,assigned_at:row.assigned_at,job_updated_at:row.job_updated_at,created_at:row.created_at,version:row.version};
   }
@@ -111,8 +112,7 @@ export function createTracking(deps:WorkflowDeps){
     const quick = action === 'start' || action === 'ready';
     check(quick || ['progress','note','review'].includes(action),'Invalid tracking action.');
     if (quick) {
-      check(['admin','reception','cashier','supervisor'].includes(member.role),
-        'Only Reception, Admin or the branch Supervisor can set work In progress or Ready.',403);
+      office(member);
       check(!['Closed','Delivered'].includes(sale.status),'This order is already finished.',409);
     }
     else if(action==='review')check(canReview(member as any),'Reception must check the finished services.',403);

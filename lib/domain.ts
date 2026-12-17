@@ -6,7 +6,7 @@ export const BRANCHES = [
   {id:'promenade',name:'Promenade Mall',code:'PM'}, {id:'qurtoba',name:'Qurtoba',code:'QU'},
   {id:'yarmouk',name:'Yarmouk',code:'YA'}, {id:'zahra',name:'Zahra Complex',code:'ZC'},
 ];
-export const METHODS = ['Cash', 'K-NET', 'Visa / Mastercard', 'Bank transfer'];
+export const METHODS = ['Cash', 'K-NET', 'Upay', 'Visa / Mastercard', 'Bank transfer'];
 export const STATUSES = ['Ongoing','Prepared','Packed','Out for Delivery','Delivered','Closed'];
 export const JOB_STATUSES = ['Pending','In Progress','On Hold','Awaiting Review','Completed'];
 export const CANCELLATION_REASONS=['Customer request','Duplicate invoice','Incorrect services','Unable to complete','Other'];
@@ -26,7 +26,7 @@ export function lineValues(order:any):number[] {
   for(const {i}of ranked){if(left--<=0)break;values[i]++;}return values;
 }
 export function netTotal(order:any) {return ['Voided','Refunded'].includes(order.status)?0:Math.max(0,order.total-(order.refunded_total??0));}
-export const ROLES = ['admin','manager','supervisor','reception','tailor'];
+export const ROLES = ['admin','manager','supervisor','reception','tailor','accounting'];
 export function minimumPasswordLength(role:string) {return role==='tailor'?4:12;}
 export function canonicalRole(role:string) {return role==='cashier'?'reception':role;}
 export function isManagerRole(role:string) {return ['admin','manager','supervisor'].includes(canonicalRole(role));}
@@ -74,7 +74,7 @@ function tailoringDetails(value: any, fields: {id:string; label:string}[]) {
   return {tailoring:{measurements,sleeveStyle,penPocket,customerAgreed,instructions},note:notes.join('\n')};
 }
 
-export function calculate(input: any, catalogue: any[], isManager: boolean) {
+export function calculate(input: any, catalogue: any[], isManager: boolean, coupons=COUPONS) {
   check(Array.isArray(input.lines) && input.lines.length>0 && input.lines.length<=200,'Add at least one item (maximum 200 lines).');
   const lines=input.lines.map((line:any)=>{
     const product=catalogue.find(p=>p.id===line.id && p.active!==0); check(product,'An item is no longer available.');
@@ -90,7 +90,7 @@ export function calculate(input: any, catalogue: any[], isManager: boolean) {
     return {...saleLine,...details,...(measurementFields.length ? {measurementFields} : {})};
   });
   const subtotal=lines.reduce((a:number,l:any)=>a+l.qty*l.price,0); integer(subtotal,'Subtotal');
-  const coupon=COUPONS.find(c=>c.id===input.coupon); check(!input.coupon || coupon,'Unknown coupon.');
+  const coupon=coupons.find(c=>c.id===input.coupon); check(!input.coupon || coupon,'Unknown coupon.');
   const discount=coupon ? Math.round(subtotal*coupon.percent/100) : integer(input.discount??0,'Discount');
   check(discount<=subtotal,'Discount exceeds subtotal.');
   check(discount===0 || Boolean(coupon) || isManager,'Only a manager can apply a manual discount.',403);

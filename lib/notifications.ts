@@ -36,10 +36,10 @@ export function createNotifications(db:Database,publicKey='',security?:{inbox:(m
     if(path[1]==='config')return {publicKey,enabled:Boolean(publicKey)};
     check(!path[1],'Endpoint not found.',404);
     const scope=visible(member),join=' FROM notifications n JOIN orders o ON o.id=n.order_id WHERE '+scope.sql;
-    const items=(await stmt('SELECT n.*,o.bill'+join+' ORDER BY n.created_at DESC,n.id DESC LIMIT 100',...scope.args).all()).results;
+    const items=(await stmt('SELECT n.*,o.bill'+join+" ORDER BY (n.read_at='') DESC,n.created_at DESC,n.id DESC LIMIT 100",...scope.args).all()).results;
     const counts=await stmt("SELECT COUNT(*) count"+join+" AND n.read_at=''",...scope.args).first();
     const alerts=security?.inbox(member)??{items:[],unread:0};
-    return {items:[...items,...alerts.items].sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(0,100),unread:(counts?.count??0)+alerts.unread};
+    return {items:[...items,...alerts.items].sort((a,b)=>Number(b.read_at==='')-Number(a.read_at==='')||b.created_at.localeCompare(a.created_at)).slice(0,100),unread:(counts?.count??0)+alerts.unread};
   }
   async function write(member:Row,path:string[],body:Row) {
     if(path[1]==='subscriptions') {

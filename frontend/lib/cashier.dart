@@ -165,8 +165,8 @@ extension Cashier on AppState {
   Widget categories() => Container(
     margin: const EdgeInsets.fromLTRB(6, 5, 3, 5),
     decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: line),
+      color: posSurface(context),
+      border: Border.all(color: posBorder(context)),
       borderRadius: BorderRadius.circular(5),
     ),
     child: ListView(
@@ -199,7 +199,9 @@ extension Cashier on AppState {
               (c) => Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 child: Material(
-                  color: category == c ? mint : Colors.white,
+                  color: category == c
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : posSurface(context),
                   borderRadius: BorderRadius.circular(5),
                   child: ListTile(
                     dense: true,
@@ -211,10 +213,10 @@ extension Cashier on AppState {
                     selectedTileColor: mint,
                     title: Text(
                       c == 'Ready itmes' ? 'Ready items' : c,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: ink,
+                        color: posText(context),
                       ),
                     ),
                     onTap: () => update(() {
@@ -242,7 +244,7 @@ extension Cashier on AppState {
         .toList();
     return Container(
       margin: const EdgeInsets.all(5),
-      color: Colors.white,
+      color: posSurface(context),
       child: Column(
         children: [
           Container(
@@ -371,7 +373,7 @@ extension Cashier on AppState {
                         itemBuilder: (context, index) {
                           final p = filtered[index];
                           return Material(
-                            color: Colors.white,
+                            color: posSurface(context),
                             shape: RoundedRectangleBorder(
                               side: const BorderSide(color: line),
                               borderRadius: BorderRadius.circular(6),
@@ -708,7 +710,7 @@ extension Cashier on AppState {
     message: 'Edit $title',
     child: Material(
       key: ValueKey(id),
-      color: Colors.white,
+      color: posSurface(context),
       child: InkWell(
         onTap: busy ? null : onEdit,
         child: Container(
@@ -787,8 +789,8 @@ extension Cashier on AppState {
   Widget cartArea() => Container(
     margin: const EdgeInsets.fromLTRB(2, 5, 6, 5),
     decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: line),
+      color: posSurface(context),
+      border: Border.all(color: posBorder(context)),
       borderRadius: BorderRadius.circular(5),
     ),
     child: Column(
@@ -870,8 +872,8 @@ extension Cashier on AppState {
                         : '${l['id']}';
                     return Material(
                       color: selected == index
-                          ? const Color(0xffeff8f2)
-                          : Colors.white,
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : posSurface(context),
                       child: InkWell(
                         onTap: () => editService(index),
                         child: Container(
@@ -1125,7 +1127,12 @@ extension Cashier on AppState {
   Widget keyAction(int row) => switch (row) {
     0 => tileButton('Document', Icons.attach_file, mint, uploadDocument),
     1 => tileButton('Salesman', Icons.person_outline, ink, selectStaff),
-    2 => tileButton('Coupons', Icons.discount_outlined, mint, selectCoupon),
+    2 => tileButton(
+      'Discount code',
+      Icons.discount_outlined,
+      mint,
+      selectCoupon,
+    ),
     _ => tileButton('Order Notes', Icons.note_alt_outlined, ink, orderNotes),
   };
   Widget keyNumber(int row, int col) {
@@ -1141,7 +1148,7 @@ extension Cashier on AppState {
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
         padding: EdgeInsets.zero,
-        backgroundColor: Colors.white,
+        backgroundColor: posSurface(context),
       ),
       onPressed: busy
           ? null
@@ -1256,7 +1263,7 @@ extension Cashier on AppState {
 
   Future<void> manualDiscount() async {
     if (!isManager) {
-      notice('Use Coupons, or ask a manager for a manual discount.');
+      notice('Use a discount code, or ask a manager for a manual discount.');
       return;
     }
     final result = await form('Discount', [
@@ -1340,15 +1347,47 @@ extension Cashier on AppState {
   }
 
   Future<void> selectCoupon() async {
+    List<Json> available;
+    try {
+      available = AppState.maps(await Api.get('coupons'));
+      if (!mounted) return;
+      update(() => boot?['coupons'] = available);
+    } catch (e) {
+      notice(e, error: true);
+      return;
+    }
     await modal(
-      'Coupons & Vouchers',
+      'Discount codes',
       Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ...AppState.maps(boot?['coupons']).map(
+          TextField(
+            decoration: const InputDecoration(
+              labelText: 'Enter discount code',
+              prefixIcon: Icon(Icons.discount_outlined),
+            ),
+            textInputAction: TextInputAction.done,
+            onSubmitted: (value) {
+              final match = available
+                  .where((c) => c['id'] == value.trim().toLowerCase())
+                  .firstOrNull;
+              if (match == null) {
+                notice('Discount code not found.', error: true);
+                return;
+              }
+              update(() {
+                coupon = match['id'];
+                discount = 0;
+              });
+              Navigator.pop(context);
+            },
+          ),
+          ...available.map(
             (c) => ListTile(
               title: Text(c['name']),
-              subtitle: Text('Minimum 0 · ${c['percent']}% off'),
+              subtitle: Text(
+                '${c['id']} · ${c['percent']}% off${(c['sponsor'] ?? '').toString().isEmpty ? '' : ' · ${c['sponsor']}'}',
+              ),
               trailing: FilledButton(
                 onPressed: () {
                   update(() {

@@ -107,6 +107,8 @@ extension Records on AppState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          todaySales(),
+          const SizedBox(height: 16),
           receptionActions(),
           operationsOverview(),
           Wrap(
@@ -271,7 +273,7 @@ extension Records on AppState {
                                             .clamp(1, 155)
                                             .toDouble(),
                                   decoration: BoxDecoration(
-                                    color: mint,
+                                    color: paymentColor(e.key),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                 ),
@@ -383,16 +385,17 @@ extension Records on AppState {
                       icon: const Icon(Icons.refresh, size: 16),
                       label: const Text('Refresh'),
                     ),
-                    FilledButton.icon(
-                      onPressed: () {
-                        update(() {
-                          screen = 2;
-                          invoiceKind = quotations ? 'quotation' : 'sale';
-                        });
-                      },
-                      icon: const Icon(Icons.add, size: 16),
-                      label: Text(quotations ? 'New quotation' : 'New sale'),
-                    ),
+                    if (!isAccounting)
+                      FilledButton.icon(
+                        onPressed: () {
+                          update(() {
+                            screen = 2;
+                            invoiceKind = quotations ? 'quotation' : 'sale';
+                          });
+                        },
+                        icon: const Icon(Icons.add, size: 16),
+                        label: Text(quotations ? 'New quotation' : 'New sale'),
+                      ),
                   ],
                 ),
                 if (!quotations) ...[
@@ -416,8 +419,10 @@ extension Records on AppState {
                                 child: OutlinedButton(
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor: saleStatus == s
-                                        ? const Color(0xfff2faf5)
-                                        : Colors.white,
+                                        ? Theme.of(
+                                            context,
+                                          ).colorScheme.primaryContainer
+                                        : posSurface(context),
                                     side: BorderSide(
                                       color: saleStatus == s ? mint : line,
                                     ),
@@ -507,24 +512,35 @@ extension Records on AppState {
                             (o) => DataRow(
                               cells: [
                                 DataCell(
-                                  Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
-                                        o['bill'],
-                                        style: const TextStyle(
-                                          color: green,
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                      Text(
-                                        displayDate(o['created_at']),
-                                        style: const TextStyle(
-                                          color: muted,
-                                          fontSize: 10,
-                                        ),
+                                      if (!quotations &&
+                                          o['status'] == 'Ongoing' &&
+                                          (o['document_type'] ?? 'invoice') ==
+                                              'invoice')
+                                        readyAction(o),
+                                      Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            o['bill'],
+                                            style: const TextStyle(
+                                              color: green,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                          Text(
+                                            displayDate(o['created_at']),
+                                            style: const TextStyle(
+                                              color: muted,
+                                              fontSize: 10,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -578,7 +594,9 @@ extension Records on AppState {
                                 ),
                                 DataCell(
                                   badge(
-                                    o['status'],
+                                    o['status'] == 'Prepared'
+                                        ? 'Ready'
+                                        : o['status'],
                                     color:
                                         [
                                           'Voided',
@@ -600,91 +618,92 @@ extension Records on AppState {
                                         ),
                                         onPressed: () => receipt(o),
                                       ),
-                                      PopupMenuButton<String>(
-                                        onSelected: (action) =>
-                                            saleAction(o, action),
-                                        itemBuilder: (_) => [
-                                          if (!quotations)
-                                            const PopupMenuItem(
-                                              value: 'assign',
-                                              child: Text('Assign tailor'),
-                                            ),
-                                          const PopupMenuItem(
-                                            value: 'whatsapp',
-                                            child: Text('WhatsApp invoice'),
-                                          ),
-                                          if (quotations)
-                                            const PopupMenuItem(
-                                              value: 'resume',
-                                              child: Text('Convert to sale'),
-                                            ),
-                                          if (!quotations &&
-                                              o['paid'] < o['total'] &&
-                                              ![
-                                                'Voided',
-                                                'Refunded',
-                                              ].contains(o['status']))
-                                            const PopupMenuItem(
-                                              value: 'payment',
-                                              child: Text('Receive payment'),
-                                            ),
-                                          if (!quotations)
-                                            const PopupMenuItem(
-                                              value: 'staff',
-                                              child: Text('Change staff'),
-                                            ),
-                                          if (!quotations)
-                                            const PopupMenuItem(
-                                              value: 'status',
-                                              child: Text('Change status'),
-                                            ),
-                                          if (isManager && !quotations)
-                                            const PopupMenuItem(
-                                              value: 'method',
-                                              child: Text(
-                                                'Change payment method',
+                                      if (!isAccounting)
+                                        PopupMenuButton<String>(
+                                          onSelected: (action) =>
+                                              saleAction(o, action),
+                                          itemBuilder: (_) => [
+                                            if (!quotations)
+                                              const PopupMenuItem(
+                                                value: 'assign',
+                                                child: Text('Assign tailor'),
                                               ),
-                                            ),
-                                          const PopupMenuItem(
-                                            value: 'clone',
-                                            child: Text('Clone bill'),
-                                          ),
-                                          if (canOperate('refund') &&
-                                              !quotations &&
-                                              ![
-                                                'Voided',
-                                                'Refunded',
-                                              ].contains(o['status']))
                                             const PopupMenuItem(
-                                              value: 'refund',
-                                              child: Text(
-                                                'Refund services / invoice',
-                                                style: TextStyle(
-                                                  color: Colors.redAccent,
+                                              value: 'whatsapp',
+                                              child: Text('WhatsApp invoice'),
+                                            ),
+                                            if (quotations)
+                                              const PopupMenuItem(
+                                                value: 'resume',
+                                                child: Text('Convert to sale'),
+                                              ),
+                                            if (!quotations &&
+                                                o['paid'] < o['total'] &&
+                                                ![
+                                                  'Voided',
+                                                  'Refunded',
+                                                ].contains(o['status']))
+                                              const PopupMenuItem(
+                                                value: 'payment',
+                                                child: Text('Receive payment'),
+                                              ),
+                                            if (!quotations)
+                                              const PopupMenuItem(
+                                                value: 'staff',
+                                                child: Text('Change staff'),
+                                              ),
+                                            if (!quotations)
+                                              const PopupMenuItem(
+                                                value: 'status',
+                                                child: Text('Change status'),
+                                              ),
+                                            if (isManager && !quotations)
+                                              const PopupMenuItem(
+                                                value: 'method',
+                                                child: Text(
+                                                  'Change payment method',
                                                 ),
                                               ),
-                                            ),
-                                          if (canOperate('cancel') &&
-                                              !quotations &&
-                                              ![
-                                                'Voided',
-                                                'Refunded',
-                                              ].contains(o['status']))
                                             const PopupMenuItem(
-                                              value: 'cancel',
-                                              child: Text(
-                                                'Cancel invoice',
-                                                style: TextStyle(
-                                                  color: Colors.redAccent,
+                                              value: 'clone',
+                                              child: Text('Clone bill'),
+                                            ),
+                                            if (canOperate('refund') &&
+                                                !quotations &&
+                                                ![
+                                                  'Voided',
+                                                  'Refunded',
+                                                ].contains(o['status']))
+                                              const PopupMenuItem(
+                                                value: 'refund',
+                                                child: Text(
+                                                  'Refund services / invoice',
+                                                  style: TextStyle(
+                                                    color: Colors.redAccent,
+                                                  ),
                                                 ),
                                               ),
+                                            if (canOperate('cancel') &&
+                                                !quotations &&
+                                                ![
+                                                  'Voided',
+                                                  'Refunded',
+                                                ].contains(o['status']))
+                                              const PopupMenuItem(
+                                                value: 'cancel',
+                                                child: Text(
+                                                  'Cancel invoice',
+                                                  style: TextStyle(
+                                                    color: Colors.redAccent,
+                                                  ),
+                                                ),
+                                              ),
+                                            const PopupMenuItem(
+                                              value: 'print',
+                                              child: Text('Re-print bill'),
                                             ),
-                                          const PopupMenuItem(
-                                            value: 'print',
-                                            child: Text('Re-print bill'),
-                                          ),
-                                        ],
-                                      ),
+                                          ],
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -871,6 +890,7 @@ extension Records on AppState {
       .toList();
 
   Future<void> receipt(Json sale) async {
+    if (isAccounting) return accountingInvoice(sale);
     try {
       final detail = Json.from(await Api.get('orders/${sale['id']}'));
       var o = Json.from(detail['order']);
@@ -1343,6 +1363,7 @@ extension Records on AppState {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!isAccounting) ...[todaySales(), const SizedBox(height: 16)],
         panel(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1352,7 +1373,12 @@ extension Records on AppState {
                 runSpacing: 10,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('Branch Reports', style: TextStyle(fontSize: 22)),
+                  Text(
+                    isAccounting
+                        ? 'Cash flow reconciliation'
+                        : 'Branch Reports',
+                    style: const TextStyle(fontSize: 22),
+                  ),
                   Text(branchName),
                   rangeButton(),
                   OutlinedButton.icon(
@@ -1397,6 +1423,7 @@ extension Records on AppState {
           ),
         ),
         const SizedBox(height: 20),
+        if (isAccounting) ...[paymentLedger(), const SizedBox(height: 20)],
         chart('Payments by Method', {
           for (final m in reportMethods)
             m: sum(payments.where((p) => p['method'] == m).toList(), 'amount'),
@@ -1495,21 +1522,25 @@ extension Records on AppState {
     [
       'Payment ID',
       'Order ID',
+      'Invoice',
       'Date (Kuwait)',
       'Branch',
       'Amount KWD',
       'Method',
       'Reference',
+      'Staff',
     ],
     ...payments.map(
       (p) => [
         p['id'],
         p['order_id'],
+        p['bill'] ?? '',
         displayDate(p['created_at']),
         branchName,
         money(p['amount']),
         p['method'],
         p['reference'],
+        p['staff_name'] ?? p['actor'],
       ],
     ),
   ]);

@@ -1,4 +1,7 @@
 import source from './catalogue.json' with {type:'json'};
+import {createHash,randomBytes} from 'node:crypto';
+import {dailyReceipts,popularServices,analysisSheets,workbook} from './analytics.ts';
+import {OFFICE_ROLES} from './workflow.ts';
 import {withTailoringMeasurements} from './tailoring-measurements.ts';
 import {validateSignature} from './invoice-signatures.ts';
 import {METHODS, STATUSES, COUPONS, JOB_STATUSES, ROLES, minimumPasswordLength, canonicalRole, isManagerRole, check, integer, text, canAccess, calculate, kuwaitDay,netTotal} from './domain.ts';
@@ -102,10 +105,89 @@ async function signInvoice(member: Row, sale: Row, body: Row) {
 
 function dateRange(url:URL) {
   const from=url.searchParams.get('from')||kuwaitDay(); const to=url.searchParams.get('to')||from;
-  check(/^\d{4}-\d{2}-\d{2}$/.test(from)&&/^\d{4}-\d{2}-\d{2}$/.test(to)&&from<=to,'Select a valid date range.');
-  return [new Date(from+'T00:00:00+03:00').toISOString(),new Date(to+'T23:59:59.999+03:00').toISOString()];
+  const start=new Date(from+'T00:00:00+03:00'),end=new Date(to+'T23:59:59.999+03:00');
+  check(/^\d{4}-\d{2}-\d{2}$/.test(from)&&/^\d{4}-\d{2}-\d{2}$/.test(to)&&from<=to&&!isNaN(+start)&&!isNaN(+end),'Select a valid date range.');
+  return [start.toISOString(),end.toISOString()];
+}
+async function coupons(activeOnly=true) {
+  const codes=await all('SELECT * FROM discount_codes'+(activeOnly?' WHERE active=1':'')+' ORDER BY id');
+  return [...COUPONS,...codes.map(({id,name,sponsor,percent,active})=>({id,name,sponsor,percent,active}))];
+}
+async function customerPoints(id:string) {
+  const row=await first(`SELECT COALESCE(SUM((MAX(total-refunded_total,0)+2)/5),0) AS points
+    FROM orders WHERE customer_id=? AND kind='sale' AND status NOT IN ('Voided','Refunded')`,id);
+  return row?.points??0;
+}
+function portalHash(token:string) {return createHash('sha256').update(token).digest('hex');}
+async function customerPortal(body:Row) {
+  const token=body.token;
+  check(typeof token==='string'&&/^[A-Za-z0-9_-]{43}$/.test(token),'This customer link is invalid or expired.',404);
+  const record=await first(`SELECT c.id,c.name FROM customer_portal_links l JOIN customers c ON c.id=l.customer_id
+    WHERE l.token_hash=? AND l.expires_at>?`,portalHash(token),now());
+  check(record,'This customer link is invalid or expired.',404);
+  const orders=await all(`SELECT o.bill,b.name AS branch,o.status,o.job_status,o.created_at,o.due_date,
+    MAX(0,o.total-o.refunded_total) AS total,
+    MAX(0,o.total-o.refunded_total-o.paid)+COALESCE((SELECT SUM(MAX(0,child.total-child.refunded_total-child.paid))
+      FROM orders child WHERE child.parent_order_id=o.id AND child.kind='sale' AND child.status NOT IN ('Voided','Refunded')),0) AS due,
+    COALESCE(NULLIF(d.remote_status,''),d.desired_status,'') AS delivery_status,
+    COALESCE(d.eta_label,'') AS eta
+    FROM orders o LEFT JOIN branches b ON b.id=o.branch LEFT JOIN customer_deliveries d ON d.order_id=o.id
+    WHERE o.customer_id=? AND o.kind='sale' AND o.document_type='invoice' AND o.parent_order_id IS NULL AND o.status NOT IN ('Voided','Refunded')
+    ORDER BY o.created_at DESC LIMIT 100`,record.id);
+  return {customer:record.name,points:await customerPoints(record.id),orders};
+}
+async function markOrderReady(member:Row,id:string,body:Row) {
+  const sale=await order(member,id);
+  await branchAccess(member,sale.branch);
+  check(sale.kind==='sale'&&sale.document_type==='invoice','Only the main sale can be marked ready.');
+  if(member.role==='tailor')check(await first("SELECT id FROM work_items WHERE order_id=? AND tailor_id=? AND status<>'Cancelled'",id,member.id),'This work is not assigned to you.',403);
+  check(['Ongoing','Prepared'].includes(sale.status),'This invoice cannot be marked ready.',409);
+  if(sale.status==='Prepared')return {ok:true};
+  const version=integer(body.version,'Version');
+  check(version===sale.version,'This sale changed. Refresh and try again.',409);
+  const pending=(await tracking.tasks(sale)).filter(task=>!['Completed','Cancelled'].includes(task.status));
+  if(pending.length&&OFFICE_ROLES.includes(member.role)){
+    check(pending.every(task=>task.tailor_id),'Assign a tailor to every unfinished service first.',409);
+    await tracking.progress(member,id,{action:'ready',version,taskIds:pending.map(task=>task.id)});
+  } else {
+    check(!pending.length,'Reception must approve the unfinished services first.',409);
+    const [updated]=await db().batch([
+      stmt("UPDATE orders SET status='Prepared',version=version+1,updated_at=? WHERE id=? AND version=? AND status='Ongoing' RETURNING id",now(),id,version),
+      log(sale.branch,member,'sale.status',id,'Prepared',true),
+    ]);
+    check(updated.results.length,'This sale changed. Refresh and try again.',409);
+  }
+  return {ok:true};
 }
 async function read(member:Row,path:string[],url:URL):Promise<any> {
+  if(path[0]==='preferences'){
+    return await first('SELECT theme FROM member_preferences WHERE member_id=?',member.id)??{theme:'system'};
+  }
+  if(path[0]==='today-sales'){
+    check(member.role!=='tailor','Sales access required.',403);
+    const selected=text(url.searchParams.get('branch'),100);
+    const ids=selected==='all'
+      ? (member.role==='admin'?(await branchList()).map(branch=>branch.id):member.branches)
+      : [(await branchAccess(member,selected,true)).id];
+    const date=kuwaitDay();
+    const [start,end]=dateRange(new URL('http://localhost?from='+date));
+    return dailyReceipts(all,start,end,ids);
+  }
+  if(path[0]==='analysis'){
+    admin(member);
+    const [start,end]=dateRange(url);
+    const [services,alerts,security]=await Promise.all([
+      popularServices(all,start,end,25),
+      all(`SELECT n.title,n.message,n.created_at,n.read_at,b.name AS branch,m.name AS staff,o.bill
+        FROM notifications n JOIN members m ON m.id=n.member_id JOIN orders o ON o.id=n.order_id
+        LEFT JOIN branches b ON b.id=n.branch WHERE n.created_at BETWEEN ? AND ?
+        ORDER BY n.created_at DESC,n.id DESC LIMIT 250`,start,end),
+      all(`SELECT first_at AS created_at,staff_name AS staff,reason AS message,source,attempts
+        FROM security_alerts WHERE first_at BETWEEN ? AND ? ORDER BY first_at DESC LIMIT 250`,start,end),
+    ]);
+    return {services,alerts,security};
+  }
+  if(path[0]==='discount-codes'){admin(member);return coupons(false);}
   if(path[0]==='home-service-prices'){
     check(['admin','manager','supervisor','reception','cashier'].includes(member.role),'Office staff access required.',403);
     await branchAccess(member,text(url.searchParams.get('branch'),100));
@@ -119,10 +201,12 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
     const available=(await branchList()).filter(b=>b.active===1);
     const staff=await all('SELECT id,name,role,branches,active FROM members WHERE active=1');
     const visibleStaff=staff.map((s):Row=>({...s,role:canonicalRole(s.role),branches:JSON.parse(s.branches)})).filter(s=>member.role==='admin'||(member.role==='tailor'?s.id===member.id:s.branches.some((b:string)=>canAccess(member as any,b,available))));
-    return {member,branches:available.filter(b=>canAccess(member as any,b.id,available)),catalogue:member.role==='tailor'?[]:await catalogue(),methods:member.role==='tailor'?[]:METHODS,statuses:STATUSES,jobStatuses:JOB_STATUSES,coupons:member.role==='tailor'?[]:COUPONS,staff:visibleStaff};
+    return {member,branches:available.filter(b=>canAccess(member as any,b.id,available)),catalogue:['tailor','accounting'].includes(member.role)?[]:await catalogue(),methods:member.role==='tailor'?[]:METHODS,statuses:STATUSES,jobStatuses:JOB_STATUSES,coupons:['tailor','accounting'].includes(member.role)?[]:await coupons(),staff:visibleStaff,theme:(await first('SELECT theme FROM member_preferences WHERE member_id=?',member.id))?.theme??'system'};
   }
+  if(member.role==='accounting')check(path[0]==='data'||(path[0]==='orders'&&path[1]&&!path[2]),'Accounting access is limited to sales and payments.',403);
   if(path[0]==='tracking')return tracking.read(member,path[1],url);
-  tracking.office(member);
+  if(member.role!=='accounting')tracking.office(member);
+  if(path[0]==='coupons')return coupons();
   if(path[0]==='delivery-options'){const branch=text(url.searchParams.get('branch'),100);await branchAccess(member,branch);check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.checkoutOptions(branch);}
   if(path[0]==='dashboard'){const [start,end]=dateRange(url);return tracking.dashboard(member,url,start,end);}
   if(path[0]==='exceptions'){const [start,end]=dateRange(url);return tracking.exceptions(member,url,start,end);}
@@ -132,7 +216,9 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
       const customer=await first('SELECT * FROM customers WHERE id=?',text(path[1],100));check(customer,'Customer not found.',404);
       const summary=await first("SELECT COUNT(*) bills,COALESCE(SUM(total-refunded_total),0) total,COALESCE(SUM(paid),0) paid,COALESCE(SUM(total-refunded_total-paid),0) due,MIN(created_at) first_bill,MAX(created_at) last_bill FROM orders WHERE customer_id=? AND branch=? AND kind='sale' AND status NOT IN ('Voided','Refunded')",customer.id,branch);
       const history=await all("SELECT id,bill,branch,total,paid,status,created_at,parent_order_id,document_type,charge_kind FROM orders WHERE customer_id=? AND branch=? AND kind='sale' ORDER BY created_at DESC LIMIT 100",customer.id,branch);
-      return {customer,summary,history};
+      const addresses=await all('SELECT id,label,address FROM customer_addresses WHERE customer_id=? ORDER BY label,id',customer.id);
+      const portal=member.role==='admin'?await first('SELECT expires_at FROM customer_portal_links WHERE customer_id=? AND expires_at>?',customer.id,now()):null;
+      return {customer:{...customer,addresses},summary:{...summary,points:await customerPoints(customer.id)},history,portal};
     }
     const q=text(url.searchParams.get('q'),100); if(!q) return [];
     const digits=q.replace(/[^0-9]/g,'');
@@ -142,11 +228,17 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
     const branch=text(url.searchParams.get('branch'),100); await branchAccess(member,branch,true);
     const [start,end]=dateRange(url);
     const sales=await all("SELECT o.*,m.name tailor_name,m.active tailor_active FROM orders o LEFT JOIN members m ON m.id=o.tailor_id WHERE o.branch=? AND ((o.created_at BETWEEN ? AND ?) OR o.kind IN ('held','quotation')) ORDER BY o.created_at DESC LIMIT 5000",branch,start,end);
-    return {orders:sales.map(decode),payments:await all('SELECT * FROM payments WHERE branch=? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 5000',branch,start,end),expenses:await all('SELECT * FROM expenses WHERE branch=? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 1000',branch,start,end)};
+    return {orders:sales.map(decode),payments:await all('SELECT p.*,o.bill,COALESCE(m.name,p.actor) AS staff_name FROM payments p JOIN orders o ON o.id=p.order_id LEFT JOIN members m ON m.id=p.actor OR m.user_id=p.actor WHERE p.branch=? AND p.created_at BETWEEN ? AND ? ORDER BY p.created_at DESC LIMIT 5000',branch,start,end),expenses:await all('SELECT * FROM expenses WHERE branch=? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 1000',branch,start,end)};
   }
   if(path[0]==='orders' && path[1]) {
     const sale=await order(member,path[1]);
-    if(path[2]==='delivery-options'){check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.options(sale);}
+    if(member.role==='accounting')return {order:decode(sale),payments:await all('SELECT * FROM payments WHERE order_id=? ORDER BY created_at',sale.id)};
+    if(path[2]==='delivery-options'){
+      check(runtime.deliveries,'Delivery integration is unavailable.',503);
+      const settings=await runtime.deliveries.options(sale);
+      const savedAddresses=sale.customer_id?await all('SELECT id,label,address FROM customer_addresses WHERE customer_id=? ORDER BY label,id',sale.customer_id):[];
+      return {...settings,savedAddresses};
+    }
     if(path[2]==='delivery'){return {delivery:runtime.deliveries?.read(sale)??null,configured:runtime.deliveries?.configured??false,storageUrl:runtime.deliveries?.storageDeliveriesUrl??''};}
     const parent=sale.parent_order_id?await first('SELECT id,bill FROM orders WHERE id=?',sale.parent_order_id):null;
     if(path[2]==='customer-status'){
@@ -169,6 +261,26 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
   check(false,'Endpoint not found.',404);
 }
 async function write(member:Row,path:string[],body:Row):Promise<any> {
+  if(path[0]==='preferences'){
+    const theme=text(body.theme,10);check(['system','light','dark'].includes(theme),'Choose a display theme.');
+    await stmt('INSERT INTO member_preferences(member_id,theme) VALUES (?,?) ON CONFLICT(member_id) DO UPDATE SET theme=excluded.theme',member.id,theme).run();
+    return {theme};
+  }
+  if(path[0]==='orders'&&path[1]&&path[2]==='ready')return markOrderReady(member,path[1],body);
+  if(member.role==='accounting')check(false,'Accounting can view invoices and payments.',403);
+  if(path[0]==='discount-codes'){
+    admin(member);
+    const id=text(body.id,30).toLowerCase(),name=text(body.name,80),sponsor=text(body.sponsor,80);
+    const percent=integer(body.percent,'Discount percent',1,100),active=body.active===0?0:1;
+    check(/^[a-z0-9][a-z0-9_-]*$/.test(id),'Use letters, numbers, hyphens or underscores for the code.');
+    check(name,'Enter a discount name.');
+    check(!COUPONS.some(coupon=>coupon.id===id),'This code is reserved.');
+    await db().batch([
+      stmt('INSERT INTO discount_codes(id,name,sponsor,percent,active) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,sponsor=excluded.sponsor,percent=excluded.percent,active=excluded.active',id,name,sponsor,percent,active),
+      log('',member,'discount.updated',id,JSON.stringify({name,sponsor,percent,active})),
+    ]);
+    return {id,name,sponsor,percent,active};
+  }
   if(path[0]==='inventory-connection'){admin(member);check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.saveConfig(member,body);}
   if(path[0]==='shifts'){admin(member);check(runtime.shifts,'Shift controls are not configured.',503);if(path[1]==='alerts'){check(body.action==='read','Invalid alert action.');return runtime.shifts.mark(member,text(body.id??'all',100));}return runtime.shifts.write(member,text(path[1],100),body);}
   if(path[0]==='notifications')return notifications.write(member,path,body);
@@ -185,6 +297,40 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     return {id,name,code,active:1};
   }
   if(path[0]==='customers') {
+    if(path[1]&&['addresses','portal'].includes(path[2])){
+      const id=text(path[1],100),branch=text(body.branch,100),action=text(body.action,20);
+      await branchAccess(member,branch);
+      check(await first('SELECT id FROM customers WHERE id=?',id),'Customer not found.',404);
+      if(path[2]==='portal'){
+        admin(member);
+        check(['issue','revoke'].includes(action),'Invalid tracking link action.');
+        const token=action==='issue'?randomBytes(32).toString('base64url'):'';
+        const expiresAt=new Date(Date.now()+90*86400000).toISOString();
+        await db().batch([
+          token?stmt('INSERT INTO customer_portal_links(customer_id,token_hash,expires_at) VALUES (?,?,?) ON CONFLICT(customer_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at',id,portalHash(token),expiresAt)
+               :stmt('DELETE FROM customer_portal_links WHERE customer_id=?',id),
+          log(branch,member,'customer.portal.'+action,id),
+        ]);
+        return token?{token,expires_at:expiresAt}:{ok:true};
+      }
+      const addressId=text(body.id,100);
+      if(action==='remove'){
+        check(addressId,'Select a saved address.');
+        await db().batch([stmt('DELETE FROM customer_addresses WHERE id=? AND customer_id=?',addressId,id),log(branch,member,'customer.address.removed',id,addressId,true)]);
+        return {ok:true};
+      }
+      check(action==='save','Invalid address action.');
+      const label=text(body.label,50),address=text(body.address,500);
+      check(label&&address,'Enter an address label and address.');
+      if(addressId){
+        const [updated]=await db().batch([stmt('UPDATE customer_addresses SET label=?,address=? WHERE id=? AND customer_id=? RETURNING id',label,address,addressId,id),log(branch,member,'customer.address.updated',id,addressId,true)]);
+        check(updated.results.length,'Saved address not found.',404);
+        return {id:addressId,label,address};
+      }
+      const newId=uuid();
+      await db().batch([stmt('INSERT INTO customer_addresses(id,customer_id,label,address) VALUES (?,?,?,?)',newId,id,label,address),log(branch,member,'customer.address.added',id,newId)]);
+      return {id:newId,label,address};
+    }
     const name=text(body.name,100),phone=text(body.phone,30),address=text(body.address,500);
     check(name.length>0,'Enter a customer name.'); check(!phone || /^[+\d\s()-]{5,30}$/.test(phone),'Enter a valid phone number.');
     if(body.branch)await branchAccess(member,text(body.branch,100));
@@ -203,7 +349,8 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     if(existing) {await branchAccess(member,existing.branch); return decode(existing);}
     const kind=text(body.kind,20); check(['sale','held','quotation'].includes(kind),'Invalid order type.');
     check(!Array.isArray(body.lines)||!body.lines.some((line:Row)=>['1358','01505','10333'].includes(line.id)),'Select the Home Service fee and booking area again before saving.');
-    const totals=calculate(body,await catalogue(),isManagerRole(member.role));
+    const requestedCode=text(body.coupon,50).toLowerCase();
+    const totals=calculate({...body,coupon:requestedCode},await catalogue(),isManagerRole(member.role),requestedCode?await coupons():COUPONS);
     let homeService:Row|null=null;
     if(body.homeService!=null){
       check(['admin','manager','supervisor','reception','cashier'].includes(member.role),'Office staff access required.',403);
@@ -239,7 +386,7 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     if(sourceOrder) operations.push(stmt("UPDATE orders SET kind='converted',version=version+1 WHERE id=? AND kind IN ('held','quotation') AND version=? RETURNING id",sourceId,integer(body.sourceVersion,'Saved order version')));
     // A unique source marker makes conversion safe even when two tills resume the same draft.
     const externalId=sourceId?`converted:${sourceId}`:null;
-    operations.push(stmt('INSERT INTO orders (id,branch,bill,kind,customer_id,customer_name,phone,address,lines,subtotal,discount,extra,total,paid,notes,cashier,cashier_id,staff,aggregator,status,created_at,updated_at,due_date,version,external_id,coupon,tailor_id,job_status,assigned_at,job_updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,branch,bill,kind,customer?.id??null,customer?.name??'Walk-in customer',customer?.phone??'',customer?.address??'',JSON.stringify(totals.lines),totals.subtotal,totals.discount,totals.extra,totals.total,paid,text(body.notes,4000),member.name,member.user_id,staff,text(body.aggregator,100),kind==='held'?'Held':kind==='quotation'?'Quotation':'Ongoing',timestamp,timestamp,text(body.dueDate,30),0,externalId,text(body.coupon,50),tailorId||null,'Pending',tailorId?timestamp:'',tailorId?timestamp:''));
+    operations.push(stmt('INSERT INTO orders (id,branch,bill,kind,customer_id,customer_name,phone,address,lines,subtotal,discount,extra,total,paid,notes,cashier,cashier_id,staff,aggregator,status,created_at,updated_at,due_date,version,external_id,coupon,tailor_id,job_status,assigned_at,job_updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,branch,bill,kind,customer?.id??null,customer?.name??'Walk-in customer',customer?.phone??'',customer?.address??'',JSON.stringify(totals.lines),totals.subtotal,totals.discount,totals.extra,totals.total,paid,text(body.notes,4000),member.name,member.user_id,staff,text(body.aggregator,100),kind==='held'?'Held':kind==='quotation'?'Quotation':'Ongoing',timestamp,timestamp,text(body.dueDate,30),0,externalId,requestedCode,tailorId||null,'Pending',tailorId?timestamp:'',tailorId?timestamp:''));
     if(tailorId&&kind==='sale')operations.push(tracking.event(member,{id,branch},'assigned',JSON.stringify({from:'',to:tailorId,note:'Assigned at invoicing'}),false,`assigned:${id}:0`));
     if(delivery){
       const payload={...delivery.payload,fee:delivery.fee,sourceOrderId:id,invoiceNo:bill,deliveryInvoiceId:id,customerChargeFils:delivery.fee};
@@ -336,7 +483,7 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     const id=body.id?text(body.id,100):uuid(); check(id!=='owner','The initial owner cannot be changed.'); check(id!==member.id,'You cannot change your own access.');
     if(username)check(!await first('SELECT id FROM members WHERE username=? AND id<>?',username,id),'This username is already in use.',409);
     if(email)check(!await first('SELECT id FROM members WHERE lower(email)=? AND id<>?',email,id),'This email is already in use.',409);
-    const grants=role==='tailor'?{}:permissions;
+    const grants=['tailor','accounting'].includes(role)?{}:permissions;
     const hash = password ? await runtime.hashPassword(password,role) : null;
     const operations = [
       stmt(`INSERT INTO members (id,user_id,email,username,name,role,branches,active,permissions)
@@ -363,15 +510,29 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
 }
 async function api(request:Request,path:string[]) {
   try {
-    const member=await identity(request);
-    if(request.method==='GET') return Response.json(await read(member,path,new URL(request.url)),{headers:{'Cache-Control':'no-store'}});
+    const url=new URL(request.url);
+    const publicPortal=path.length===1&&path[0]==='customer-portal';
+    const member=publicPortal?null:await identity(request);
+    if(request.method==='GET'&&member){
+      if(path[0]==='analysis'&&path[1]==='export'){
+        admin(member);
+        const [start,end]=dateRange(url);
+        const bytes=workbook(await analysisSheets(all,start,end));
+        return new Response(Buffer.from(bytes),{headers:{
+          'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition':'attachment; filename="tailor-express-analysis.xlsx"',
+          'Cache-Control':'private, no-store',
+        }});
+      }
+      return Response.json(await read(member,path,url),{headers:{'Cache-Control':'no-store'}});
+    }
     check(request.method==='POST','Method not allowed.',405);
     // Same-origin requests only, including behind the hosting proxy.
     const origin=request.headers.get('origin'); check(!origin || origin===new URL(request.url).origin,'Cross-origin write rejected.',403);
     check((request.headers.get('content-type')??'').includes('application/json'),'JSON required.',415);
     const raw=await request.text(); check(raw.length<=150_000,'Request too large.',413);
     const body=JSON.parse(raw); check(body&&typeof body==='object'&&!Array.isArray(body),'Invalid request.');
-    return Response.json(await write(member,path,body),{headers:{'Cache-Control':'no-store'}});
+    return Response.json(publicPortal?await customerPortal(body):await write(member!,path,body),{headers:{'Cache-Control':'no-store'}});
   } catch(error:any) {
     const conflict=String(error.message).includes('UNIQUE constraint failed');
     const status=error.status??(error instanceof SyntaxError?400:conflict?409:500);
@@ -382,6 +543,7 @@ async function api(request:Request,path:string[]) {
 async function document(request:Request,id:string) {
   try {
     const member=await identity(request);
+    check(member.role!=='accounting','Accounting can view invoice and payment records.',403);
     if(request.method==='GET') {
       const doc=await first('SELECT * FROM attachments WHERE id=?',id); check(doc,'Document not found.',404); await branchAccess(member,doc.branch,true);
       if(member.role==='tailor'){check(doc.order_id,'This document is not assigned to you.',403);await tracking.job(member,doc.order_id);}

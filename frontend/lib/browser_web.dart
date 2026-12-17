@@ -45,6 +45,16 @@ void download(String name, String text, [String type = 'text/csv']) {
   Timer(const Duration(seconds: 10), () => web.URL.revokeObjectURL(url));
 }
 
+void downloadBytes(String name, Uint8List bytes, String type) {
+  final blob = web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: type));
+  final url = web.URL.createObjectURL(blob);
+  (web.HTMLAnchorElement()
+        ..href = url
+        ..download = name)
+      .click();
+  Timer(const Duration(seconds: 10), () => web.URL.revokeObjectURL(url));
+}
+
 void printHtml(String html) {
   final blob = web.Blob(
     [html.toJS].toJS,

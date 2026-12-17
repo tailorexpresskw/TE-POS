@@ -62,9 +62,9 @@ extension Management on AppState {
                           label: const Text('Manage catalogue'),
                         ),
                         OutlinedButton.icon(
-                          onPressed: showShiftAlerts,
-                          icon: const Icon(Icons.security, size: 18),
-                          label: const Text('Off-shift alerts'),
+                          onPressed: manageDiscountCodes,
+                          icon: const Icon(Icons.discount_outlined, size: 18),
+                          label: const Text('Discount codes'),
                         ),
                         OutlinedButton.icon(
                           onPressed: inventoryConnection,
@@ -367,7 +367,7 @@ extension Management on AppState {
                 'branches': List<String>.of(selected),
                 'active': active ? 1 : 0,
                 'password': password.text,
-                'permissions': role == 'tailor'
+                'permissions': ['tailor', 'accounting'].contains(role)
                     ? <String, dynamic>{}
                     : Json.from(permissions),
                 if (existing != null) 'id': existing['id'],
@@ -454,6 +454,7 @@ extension Management on AppState {
                                         'tailor',
                                         'manager',
                                         'supervisor',
+                                        'accounting',
                                         'admin',
                                       ]
                                       .map(
@@ -488,7 +489,11 @@ extension Management on AppState {
                                   }),
                                 ),
                               ),
-                            if (!['admin', 'tailor'].contains(role)) ...[
+                            if (![
+                              'admin',
+                              'tailor',
+                              'accounting',
+                            ].contains(role)) ...[
                               const Divider(),
                               const Text('Permissions granted by Admin'),
                               SwitchListTile(

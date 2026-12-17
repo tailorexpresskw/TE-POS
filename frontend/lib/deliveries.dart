@@ -617,6 +617,7 @@ extension InventoryDeliveries on AppState {
           'customer_name': customer?['name'] ?? '',
           'phone': customer?['phone'] ?? '',
           'address': customer?['address'] ?? '',
+          'saved_addresses': customer?['addresses'],
           'due_date': dueDate,
         },
         checkout: true,
@@ -650,6 +651,9 @@ extension InventoryDeliveries on AppState {
       return false;
     }
     final areas = AppState.maps(settings['areas']),
+        savedAddresses = AppState.maps(
+          order['saved_addresses'] ?? settings['savedAddresses'],
+        ),
         charges = AppState.maps(settings['deliveryInvoices']);
     if (areas.isEmpty || (!checkout && charges.isEmpty)) {
       notice(
@@ -921,6 +925,35 @@ extension InventoryDeliveries on AppState {
                                     : null,
                               ),
                               const SizedBox(height: 12),
+                              if (savedAddresses.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: DropdownButtonFormField<String>(
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Use a saved address',
+                                    ),
+                                    items: [
+                                      for (final saved in savedAddresses)
+                                        DropdownMenuItem<String>(
+                                          value: saved['id'],
+                                          child: Text(
+                                            saved['label'],
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: saving
+                                        ? null
+                                        : (id) {
+                                            final selected = savedAddresses
+                                                .firstWhere(
+                                                  (saved) => saved['id'] == id,
+                                                );
+                                            address.text = selected['address'];
+                                          },
+                                  ),
+                                ),
                               TextFormField(
                                 controller: address,
                                 minLines: 2,

@@ -13,6 +13,7 @@ String roleLabel(dynamic value) => switch (value) {
   'tailor' => 'Tailor',
   'manager' => 'Branch Manager',
   'supervisor' => 'Supervisor',
+  'accounting' => 'Accounting',
   _ => '$value',
 };
 
@@ -235,6 +236,8 @@ extension Workflow on AppState {
               ),
             ],
           ),
+          const SizedBox(height: 18),
+          todaySales(),
           const SizedBox(height: 18),
           LayoutBuilder(
             builder: (ctx, box) {
@@ -520,6 +523,10 @@ extension Workflow on AppState {
               icon: const Icon(Icons.history, size: 15),
               label: const Text('Job details'),
             ),
+            if (isTailor &&
+                job['order_status'] == 'Ongoing' &&
+                job['ready_eligible'] == true)
+              readyAction(job),
             if (!isTailor)
               OutlinedButton.icon(
                 onPressed: () => run(() async {
