@@ -1,7 +1,7 @@
 import source from './catalogue.json' with {type:'json'};
 import {withTailoringMeasurements} from './tailoring-measurements.ts';
 import {validateSignature} from './invoice-signatures.ts';
-import {METHODS, STATUSES, COUPONS, JOB_STATUSES, ROLES, canonicalRole, isManagerRole, check, integer, text, canAccess, calculate, kuwaitDay,netTotal} from './domain.ts';
+import {METHODS, STATUSES, COUPONS, JOB_STATUSES, ROLES, minimumPasswordLength, canonicalRole, isManagerRole, check, integer, text, canAccess, calculate, kuwaitDay,netTotal} from './domain.ts';
 
 import {createTracking} from './tracking.ts';
 import {createNotifications} from './notifications.ts';
@@ -11,7 +11,7 @@ import type {Database, DocumentStore, Row} from './storage.ts';
 type ShiftControls={branch:(member:Row,branch:string,request?:Request)=>void;read:(member:Row,id:string)=>Row;write:(member:Row,id:string,body:Row)=>Row;alerts:(member:Row,url:URL)=>Row;inbox:(member:Row)=>{items:Row[];unread:number};mark:(member:Row,id:string)=>Row};
 type DeliveryControls={configured:boolean;storageDeliveriesUrl:string;config:(member:Row)=>Promise<Row>;saveConfig:(member:Row,body:Row)=>Promise<Row>;options:(sale:Row)=>Promise<Row>;checkoutOptions:(branch:string)=>Promise<Row>;checkout:(member:Row,branch:string,input:Row)=>Promise<Row>;read:(sale:Row)=>Row|null;write:(member:Row,sale:Row,body:Row)=>Promise<Row>};
 type HomeServiceControls={prices:()=>Promise<Row>;quote:(input:Row)=>Promise<Row>};
-export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; hashPassword:(password:string)=>Promise<string>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls;homeService?:HomeServiceControls}) {
+export function createService(runtime: {database: Database; bucket: DocumentStore; authenticate: (request:Request)=>Promise<{userId:string;shiftAccess?:Row}|null>; hashPassword:(password:string,role:string)=>Promise<string>;pushPublicKey?:string;shifts?:ShiftControls;deliveries?:DeliveryControls;homeService?:HomeServiceControls}) {
 const now=()=>new Date().toISOString();
 const uuid=()=>crypto.randomUUID();
 const db=()=>runtime.database;
@@ -318,31 +318,41 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     const name=text(body.name,100),email=text(existing?.email??body.email,200).toLowerCase(),role=canonicalRole(text(body.role,20)),branches=body.branches;
     const username=text(body.username??existing?.username,50).toLowerCase();
     check(name&&(username||(email&&!email.endsWith('@users.invalid')))&&(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),'Enter a name and username.');
-    check(!username||/^[a-z0-9][a-z0-9._-]{2,49}$/.test(username),'Use a username with 3–50 letters, numbers, dots, hyphens or underscores.');
+    const minimumUsernameLength=role==='tailor'?1:3;
+    check(!username||(username.length>=minimumUsernameLength&&/^[a-z0-9][a-z0-9._-]*$/.test(username)),
+      `Use a username with ${minimumUsernameLength}–50 letters, numbers, dots, hyphens or underscores.`);
     check(ROLES.includes(role),'Invalid role.');
     const available=await branchList();
     check(Array.isArray(branches)&&new Set(branches).size===branches.length&&branches.every(b=>available.some(x=>x.id===b&&x.active===1)),'Invalid branch assignments.'); check(role==='admin'||branches.length>0,'Assign at least one branch.');
-    const password=body.password??'';check(typeof password==='string'&&password.length<=256,'Invalid password.'); check(body.id || password.length>=12,'Set an initial password with at least 12 characters.'); check(!password || password.length>=12,'Use a password with at least 12 characters.');
+    const password=body.password??'';
+    const minimum=minimumPasswordLength(role);
+    const roleChangePassword='Set a new password with at least 12 characters when changing a tailor account to another role.';
+    check(typeof password==='string'&&password.length<=256,'Invalid password.');
+    check(existing||password.length>=minimum,`Set an initial password with at least ${minimum} characters.`);
+    check(existing?.role!=='tailor'||role==='tailor'||password,roleChangePassword);
+    check(!password||password.length>=minimum,`Use a password with at least ${minimum} characters.`);
     const permissions=body.permissions??JSON.parse(existing?.permissions??'{}');
     check(permissions&&typeof permissions==='object'&&!Array.isArray(permissions)&&Object.keys(permissions).every(k=>['refund','cancel'].includes(k))&&Object.values(permissions).every(v=>typeof v==='boolean'),'Invalid staff permissions.');
     const id=body.id?text(body.id,100):uuid(); check(id!=='owner','The initial owner cannot be changed.'); check(id!==member.id,'You cannot change your own access.');
     if(username)check(!await first('SELECT id FROM members WHERE username=? AND id<>?',username,id),'This username is already in use.',409);
     if(email)check(!await first('SELECT id FROM members WHERE lower(email)=? AND id<>?',email,id),'This email is already in use.',409);
     const grants=role==='tailor'?{}:permissions;
-    const hash = password ? await runtime.hashPassword(password) : null;
+    const hash = password ? await runtime.hashPassword(password,role) : null;
     const operations = [
       stmt(`INSERT INTO members (id,user_id,email,username,name,role,branches,active,permissions)
         VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
         user_id=COALESCE(excluded.user_id,members.user_id),username=excluded.username,name=excluded.name,
-        role=excluded.role,branches=excluded.branches,active=excluded.active,permissions=excluded.permissions`,
+        role=excluded.role,branches=excluded.branches,active=excluded.active,permissions=excluded.permissions
+        WHERE members.role<>'tailor' OR excluded.role='tailor' OR excluded.user_id IS NOT NULL`,
         id,hash?id:null,email||`${id}@users.invalid`,username||null,name,role,JSON.stringify(branches),body.active===0?0:1,JSON.stringify(grants)),
     ];
     if(hash)operations.push(
       stmt('INSERT INTO credentials(member_id,password_hash) VALUES (?,?) ON CONFLICT(member_id) DO UPDATE SET password_hash=excluded.password_hash',id,hash),
       stmt('DELETE FROM sessions WHERE member_id=?',id),
     );
-    operations.push(log('',member,'staff.updated',id,JSON.stringify({username,email,role,branches,active:body.active,permissions:grants})));
-    await db().batch(operations);
+    operations.push(log('',member,'staff.updated',id,JSON.stringify({username,email,role,branches,active:body.active,permissions:grants}),!hash));
+    const [saved]=await db().batch(operations);
+    check(saved.meta.changes===1,roleChangePassword);
     return {id};
   }
   if(path[0]==='prices') {

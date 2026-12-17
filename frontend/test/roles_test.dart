@@ -381,7 +381,7 @@ void main() {
           expect(find.text('Add tailor account'), findsOneWidget);
           await tester.enterText(fields.at(0), 'New Tailor');
           await tester.enterText(fields.at(1), 'taken.tailor');
-          await tester.enterText(fields.at(2), 'a-long-test-password');
+          await tester.enterText(fields.at(2), '1234');
           final roleField = find.descendant(
             of: dialog,
             matching: find.byType(DropdownButtonFormField<String>),
@@ -405,11 +405,12 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('This username is already in use.'), findsOneWidget);
           await tester.ensureVisible(fields.at(1));
-          await tester.enterText(fields.at(1), 'new.tailor');
+          await tester.enterText(fields.at(1), 't');
           await tester.tap(find.text('Save staff access'));
           await tester.pumpAndSettle();
           expect(dialog, findsNothing);
-          expect(savedMember?['username'], 'new.tailor');
+          expect(savedMember?['username'], 't');
+          expect(savedMember?['password'], '1234');
           expect(savedMember?['role'], 'tailor');
           expect(savedMember?['branches'], ['zahra']);
           expect(savedMember?['permissions'], isEmpty);

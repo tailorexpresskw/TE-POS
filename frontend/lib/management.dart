@@ -317,6 +317,12 @@ extension Management on AppState {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) {
+          final minimumUsernameLength = role == 'tailor' ? 1 : 3;
+          final minimumPasswordLength = role == 'tailor' ? 4 : 12;
+          final requiresPassword =
+              existing == null ||
+              (existing['role'] == 'tailor' && role != 'tailor');
+
           Future<void> submit() async {
             final enteredName = name.text.trim();
             final enteredUsername = username.text.trim();
@@ -329,14 +335,18 @@ extension Management on AppState {
             if (enteredName.isEmpty) {
               validation = 'Enter the staff member’s name.';
             } else if (!(legacyEmail && enteredUsername.isEmpty) &&
-                !RegExp(
-                  r'^[A-Za-z0-9][A-Za-z0-9._-]{2,49}$',
-                ).hasMatch(enteredUsername)) {
+                (enteredUsername.length < minimumUsernameLength ||
+                    enteredUsername.length > 50 ||
+                    !RegExp(
+                      r'^[A-Za-z0-9][A-Za-z0-9._-]*$',
+                    ).hasMatch(enteredUsername))) {
               validation =
-                  'Enter a username with 3–50 characters. Start with a letter or number and use no spaces.';
-            } else if ((existing == null || password.text.isNotEmpty) &&
-                (password.text.length < 12 || password.text.length > 256)) {
-              validation = 'Enter a password with 12–256 characters.';
+                  'Enter a username with $minimumUsernameLength–50 characters. Start with a letter or number and use no spaces.';
+            } else if ((requiresPassword || password.text.isNotEmpty) &&
+                (password.text.length < minimumPasswordLength ||
+                    password.text.length > 256)) {
+              validation =
+                  'Enter a password with $minimumPasswordLength–256 characters.';
             } else if (role != 'admin' && selected.isEmpty) {
               validation = 'Select at least one branch for this account.';
             }
@@ -415,7 +425,7 @@ extension Management on AppState {
                                     existing?['username'] == null &&
                                         existing != null
                                     ? 'Add a username, or keep using the existing email login.'
-                                    : '3–50 letters, numbers, dots, hyphens or underscores',
+                                    : '$minimumUsernameLength–50 letters, numbers, dots, hyphens or underscores',
                               ),
                             ),
                             const SizedBox(height: 18),
@@ -424,8 +434,11 @@ extension Management on AppState {
                               obscureText: true,
                               decoration: InputDecoration(
                                 labelText: existing == null
-                                    ? 'Initial password (at least 12 characters)'
-                                    : 'New password (leave blank to keep current)',
+                                    ? 'Initial password'
+                                    : 'New password',
+                                helperText: requiresPassword
+                                    ? 'At least $minimumPasswordLength characters'
+                                    : 'At least $minimumPasswordLength characters, or leave blank',
                               ),
                             ),
                             const SizedBox(height: 18),

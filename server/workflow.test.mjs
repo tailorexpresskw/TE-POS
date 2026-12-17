@@ -13,8 +13,8 @@ test('username accounts and branch managers retain Admin-only user creation',asy
     const response=await fetch(base+'/api/'+route,{method:body?'POST':'GET',headers:{...(cookies[user]?{Cookie:cookies[user]}:{}),...(body?{'Content-Type':'application/json',Origin:base}:{})},body:body?JSON.stringify(body):undefined});
     const result=await response.json();assert.equal(response.status,status,`${route}: ${JSON.stringify(result)}`);return result;
   }
-  async function login(user,username){
-    const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
+  async function login(user,username,secret=password){
+    const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password:secret})});
     assert.equal(response.status,200);cookies[user]=response.headers.get('set-cookie').split(';')[0];
   }
   try{
@@ -36,13 +36,15 @@ test('username accounts and branch managers retain Admin-only user creation',asy
     await call('tracking?branch=all','manager',undefined,403);
     await call('dashboard?branch=all','manager',undefined,403);
     assert.equal((await call('dashboard?branch=zahra','manager')).totals.total,2400);
-    const access={name:'Tailor',username:'tailor.one',password,role:'tailor',branches:['zahra']};
+    const access={name:'Tailor',username:'t',password:'1234',role:'tailor',branches:['zahra']};
+    await call('members','admin',{...access,password:'123'},400);
+    await call('members','admin',{...access,username:'ordinary.staff',role:'reception'},400);
     app.storage.sqlite.exec("CREATE TRIGGER reject_test_credential BEFORE INSERT ON credentials BEGIN SELECT RAISE(ABORT,'credential write failed'); END");
     await call('members','admin',access,500);
     assert.equal(app.storage.sqlite.prepare('SELECT id FROM members WHERE username=?').get(access.username),undefined);
     app.storage.sqlite.exec('DROP TRIGGER reject_test_credential');
     const tailor=await call('members','admin',access);
-    await login('tailor',access.username);
+    await login('tailor',access.username,access.password);
     const tailorBoot=await call('boot','tailor');
     assert.equal(tailorBoot.member.role,'tailor');
     assert.deepEqual(tailorBoot.branches.map(b=>b.id),['zahra']);
@@ -56,6 +58,15 @@ test('username accounts and branch managers retain Admin-only user creation',asy
     await call('members','admin',{id:manager.id,name:'Branch Manager',username:'',role:'manager',branches:['zahra']},400);
     const admin=await call('admin','admin');assert.ok(admin.members.some(m=>m.id===manager.id&&m.username==='manager.new'));
     assert.ok(!JSON.stringify(admin).includes(password));
+
+    const promote={...access,id:tailor.id,username:'staff.tailor',role:'supervisor'};
+    await call('members','admin',{...promote,password:''},400);
+    await call('members','admin',promote,400);
+    await call('members','admin',{...promote,password});
+    await call('boot','tailor',undefined,401);
+    await call('auth/login','anonymous',{username:promote.username,password:access.password},401);
+    await login('tailor',promote.username);
+    assert.equal((await call('boot','tailor')).member.role,'supervisor');
   }finally{await app.close();}
 });
 
