@@ -18,6 +18,7 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final calls = <Json>[];
         var version = 0;
+        Json? customerSignature;
         final tasks = <Json>[
           {
             'id': 'work-a',
@@ -91,7 +92,15 @@ void main() {
             calls.add(body);
             version++;
             if (body['action'] == 'review') tasks.first['status'] = 'Completed';
-            data = request.url.path.contains('/tracking/') ? job() : order();
+            if (body['action'] == 'sign') {
+              customerSignature = {
+                'strokes': body['strokes'],
+                'signedAt': '2026-11-15T10:30:00Z',
+              };
+              data = customerSignature;
+            } else {
+              data = request.url.path.contains('/tracking/') ? job() : order();
+            }
           } else {
             switch (request.url.path) {
               case '/api/auth/status':
@@ -131,6 +140,8 @@ void main() {
               case '/api/orders/invoice-one':
                 data = {
                   'order': order(),
+                  'canSign': true,
+                  'signature': customerSignature,
                   'tasks': tasks,
                   'payments': [],
                   'attachments': [],
@@ -171,6 +182,30 @@ void main() {
         await tester.tap(find.text('Zahra Complex').last);
         await tester.pumpAndSettle();
         final state = tester.state<AppState>(find.byType(PosApp));
+        final shown = state.receipt(order());
+        await tester.pumpAndSettle();
+        final sign = find.text('Sign invoice');
+        await tester.ensureVisible(sign);
+        await tester.tap(sign);
+        await tester.pumpAndSettle();
+        final saveInk = find.byKey(const ValueKey('save-customer-signature'));
+        expect(tester.widget<FilledButton>(saveInk).onPressed, isNull);
+        final pad = find.byKey(const ValueKey('customer-signature-pad'));
+        final gesture = await tester.startGesture(tester.getCenter(pad));
+        await gesture.moveBy(const Offset(22, 13));
+        await gesture.moveBy(const Offset(25, -10));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        await tester.tap(saveInk);
+        await tester.pumpAndSettle();
+        expect(calls.last['action'], 'sign');
+        expect(calls.last['strokes'].first.length, greaterThan(1));
+        expect(find.textContaining('Signed ·'), findsOneWidget);
+        expect(sign, findsNothing);
+        Navigator.of(state.context).pop();
+        await tester.pumpAndSettle();
+        await shown;
+
         final assignment = state.assignInvoice(order());
         await tester.pumpAndSettle();
         await tester.tap(find.text('Whole invoice / all services'));

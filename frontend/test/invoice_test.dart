@@ -85,5 +85,26 @@ void main() {
       contains('I approve the measurements shown on this invoice.'),
     );
     expect(signature, contains('توقيع العميل'));
+    final signed = {
+      'strokes': [
+        [
+          [100, 100],
+          [200, 150],
+          [300, 100],
+        ],
+      ],
+      'signedAt': '2026-11-15T10:30:00Z',
+    };
+    for (final mobile in [false, true]) {
+      final print = invoiceHtml(
+        order,
+        'Aventura',
+        customerSignature: signed,
+        mobile: mobile,
+      );
+      expect(print, contains('100,100 200,150 300,100'));
+      expect(print, contains('توقيع العميل'));
+      expect(print, contains('2026-11-15 13:30'));
+    }
   });
 }

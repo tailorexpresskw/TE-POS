@@ -102,6 +102,48 @@ String _receiptMeasurements(Map orderLine) {
   return lines.isEmpty ? '' : '<span class="note">${lines.join('\n')}</span>';
 }
 
+List<List<List<int>>> invoiceSignatureStrokes(Json? signature) {
+  final input = signature?['strokes'];
+  if (input is! List) return [];
+  final strokes = <List<List<int>>>[];
+  for (final stroke in input) {
+    if (stroke is! List || stroke.isEmpty) return [];
+    final points = <List<int>>[];
+    for (final point in stroke) {
+      if (point is! List || point.length != 2) return [];
+      final [x, y] = point;
+      if (x is! int || y is! int || x < 0 || x > 1000 || y < 0 || y > 400) {
+        return [];
+      }
+      points.add([x, y]);
+    }
+    strokes.add(points);
+  }
+  return strokes;
+}
+
+String _signatureSection(Json? signature, bool blank) {
+  final strokes = invoiceSignatureStrokes(signature);
+  if (strokes.isNotEmpty) {
+    final drawing = strokes.map((stroke) {
+      if (stroke.length == 1) {
+        final [x, y] = stroke.first;
+        return '<circle cx="$x" cy="$y" r="3" fill="#111" stroke="none"/>';
+      }
+      return '<polyline points="${stroke.map((p) => '${p[0]},${p[1]}').join(' ')}"/>';
+    }).join();
+    final date = _html(displayDate(signature!['signedAt']));
+    return '<section class="signature"><b>Customer signature / توقيع العميل</b>'
+        '<div>I acknowledge this invoice and approve any measurements shown.</div>'
+        '<div lang="ar" dir="rtl">أقرّ بهذه الفاتورة وأوافق على القياسات الواردة فيها.</div>'
+        '<svg class="signature-ink" viewBox="0 0 1000 400" role="img" aria-label="Customer signature" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">$drawing</svg>'
+        '<div>Signed / تم التوقيع · $date</div></section>';
+  }
+  return blank
+      ? '<section class="signature"><b>Measurement approval / الموافقة على القياسات</b><div>I approve the measurements shown on this invoice.</div><div lang="ar" dir="rtl">أوافق على القياسات الواردة في هذه الفاتورة.</div><div class="signature-line"></div><div>Customer signature / توقيع العميل</div><div>Date / التاريخ __________________</div></section>'
+      : '';
+}
+
 /// 80 mm paper with a 72 mm printable receipt, or a separate phone invoice.
 String invoiceHtml(
   Json order,
@@ -109,6 +151,7 @@ String invoiceHtml(
   List<Json> payments = const [],
   bool mobile = false,
   bool signature = false,
+  Json? customerSignature,
   String? fontBase,
 }) {
   final lines = (order['lines'] as List? ?? []).cast<Map>();
@@ -143,7 +186,7 @@ String invoiceHtml(
 .toolbar{max-width:440px;margin:18px auto;padding:0 12px;font:14px Arial,sans-serif}.toolbar button{border:0;background:#16834b;color:white;padding:12px 18px;border-radius:6px;cursor:pointer}.toolbar p{color:#444;font-size:13px}
 .invoice{width:${mobile ? '100mm' : '72mm'};max-width:100%;margin:0 auto;background:white;padding:${mobile ? '6mm' : '0'};overflow-wrap:anywhere}
 header{text-align:center}h1{font-size:${mobile ? '21' : '15'}px;margin:3px 0}h2{font-size:${mobile ? '20' : '15'}px;margin:8px 0;text-align:center}.branch{font-size:13px}.subtitle{margin:4px 0}section{margin-top:12px}.rule{border-top:1px dashed #222;margin:9px 0}.row{display:flex;justify-content:space-between;gap:10px;margin:5px 0}.row>span:last-child{text-align:right;max-width:64%;white-space:pre-wrap}.strong{font-weight:700}.total{font-size:${mobile ? '21' : '14'}px;font-weight:700}
-table{width:100%;border-collapse:collapse;table-layout:fixed}thead{border-top:1px dashed #222;border-bottom:1px dashed #222}th,td{padding:5px 1px;vertical-align:top;text-align:right;font-size:11px;font-weight:400}th:first-child,td:first-child{text-align:left;width:49%}th:nth-child(2){width:12%}th:nth-child(3){width:18%}th:nth-child(4){width:21%}tr{break-inside:avoid}.arabic{font-family:Arabic,Arial,sans-serif;direction:rtl;unicode-bidi:plaintext}.note{display:block;margin-top:3px;white-space:pre-wrap;font-size:10px}.payments td,.payments th{border:1px solid #222;text-align:left;width:auto;padding:4px}.payments td:last-child{text-align:right}.signature{border:1px solid #444;padding:9px;break-inside:avoid}.signature-line{height:21mm;border-bottom:1px solid #444;margin-bottom:3px}.footer{text-align:center;margin-top:16px}.muted{color:#555;font-size:10px}
+table{width:100%;border-collapse:collapse;table-layout:fixed}thead{border-top:1px dashed #222;border-bottom:1px dashed #222}th,td{padding:5px 1px;vertical-align:top;text-align:right;font-size:11px;font-weight:400}th:first-child,td:first-child{text-align:left;width:49%}th:nth-child(2){width:12%}th:nth-child(3){width:18%}th:nth-child(4){width:21%}tr{break-inside:avoid}.arabic{font-family:Arabic,Arial,sans-serif;direction:rtl;unicode-bidi:plaintext}.note{display:block;margin-top:3px;white-space:pre-wrap;font-size:10px}.payments td,.payments th{border:1px solid #222;text-align:left;width:auto;padding:4px}.payments td:last-child{text-align:right}.signature{border:1px solid #444;padding:9px;break-inside:avoid}.signature-ink{display:block;width:100%;max-width:68mm;margin:3px 0}.signature-line{height:21mm;border-bottom:1px solid #444;margin-bottom:3px}.footer{text-align:center;margin-top:16px}.muted{color:#555;font-size:10px}
 ${mobile ? '.invoice{border-radius:12px;font-size:14px}th,td{font-size:12px}header{color:#16834b;border-bottom:2px solid #16834b;padding-bottom:12px}.total{color:#16834b}.rule{border-color:#ccc}thead{background:#eff7f1;border:0}.note{color:#444;font-size:11px}td{padding-top:10px;padding-bottom:10px}h2{text-align:left;font-size:16px}' : ''}
 @media screen{.invoice{box-shadow:0 2px 18px #0001;padding-top:${mobile ? '6mm' : '4mm'};padding-bottom:4mm}}
 @media print{body{background:white}.toolbar{display:none}.invoice{margin:0;width:100%;border-radius:0;box-shadow:none;padding:${mobile ? '4mm' : '0'}}}
@@ -182,7 +225,7 @@ ${payments.isEmpty ? '' : '<section><table class="payments"><thead><tr><th>Payme
 <section>${row('Status / الحالة', _translated(order['status']))}${(order['job_status'] ?? '').toString().isEmpty ? '' : row('Work status / حالة العمل', _translated(order['job_status']))}${mobile || credit ? '' : row('Tailor / الخياط', order['tailor_name'] ?? 'Unassigned / غير معيّن')}</section>
 ${(order['reason'] ?? '').toString().isEmpty ? '' : '<section>${row('Reason / السبب', order['reason_code'])}<div class="note">${_html(order['reason'])}</div></section>'}
 ${!mobile && (order['notes'] ?? '').toString().isNotEmpty ? '<section><b>Order notes / ملاحظات الطلب</b><div class="note" dir="auto">${_html(order['notes'])}</div></section>' : ''}
-${signature ? '<section class="signature"><b>Measurement approval / الموافقة على القياسات</b><div>I approve the measurements shown on this invoice.</div><div lang="ar" dir="rtl">أوافق على القياسات الواردة في هذه الفاتورة.</div><div class="signature-line"></div><div>Customer signature / توقيع العميل</div><div>Date / التاريخ __________________</div></section>' : ''}
+${_signatureSection(customerSignature, signature)}
 <footer class="footer">Thank you for choosing Tailor Express.<br><span class="arabic">شكراً لاختياركم تيلور إكسبرس</span></footer></main>
 <script>
 async function sizePaper(){await document.fonts.ready;const h=Math.ceil(document.querySelector('.invoice').getBoundingClientRect().height*25.4/96+10);document.querySelector('#paper').textContent='@page{size:${mobile ? '108' : '80'}mm '+Math.max(h,${mobile ? '140' : '100'})+'mm;margin:4mm}';}

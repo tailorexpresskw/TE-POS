@@ -43,7 +43,7 @@ export function text(value: unknown, max=1000): string {
 export function canAccess(member: {role:string; branches:string[];active?:number}, branch:string, branches: ReadonlyArray<Record<string,unknown>>=BRANCHES) {
   return member.active!==0 && branches.some(b=>b.id===branch) && (member.role==='admin' || member.branches.includes(branch));
 }
-function dishdashaDetails(value: any, fields: {id:string; label:string}[]) {
+function tailoringDetails(value: any, fields: {id:string; label:string}[]) {
   check(value && typeof value === 'object' && !Array.isArray(value), 'Invalid tailoring details.');
   const source = value.measurements ?? {};
   check(source && typeof source === 'object' && !Array.isArray(source), 'Invalid measurements.');
@@ -83,7 +83,10 @@ export function calculate(input: any, catalogue: any[], isManager: boolean) {
       ...(product.nameAr ? {nameAr:product.nameAr} : {})};
     if (line.tailoring == null) return {...saleLine,note:text(line.note)};
     check(Array.isArray(product.measurementFields), 'Measurements are unavailable for this service.');
-    return {...saleLine,...dishdashaDetails(line.tailoring,product.measurementFields)};
+    const details = tailoringDetails(line.tailoring,product.measurementFields);
+    const measurementFields = product.measurementFields.filter((field: {id:string}) =>
+      Object.hasOwn(details.tailoring.measurements,field.id));
+    return {...saleLine,...details,...(measurementFields.length ? {measurementFields} : {})};
   });
   const subtotal=lines.reduce((a:number,l:any)=>a+l.qty*l.price,0); integer(subtotal,'Subtotal');
   const coupon=COUPONS.find(c=>c.id===input.coupon); check(!input.coupon || coupon,'Unknown coupon.');

@@ -8,13 +8,15 @@ String _inchesInput(String? value) => (value ?? '')
     })
     .replaceAll(RegExp('[٫,]'), '.');
 
-class _DishdashaMeasurements extends StatelessWidget {
-  const _DishdashaMeasurements({
+class _TailoringMeasurements extends StatelessWidget {
+  const _TailoringMeasurements({
+    required this.dishdashaOptions,
     required this.fields,
     required this.existing,
     required this.details,
   });
 
+  final bool dishdashaOptions;
   final List<Json> fields;
   final Json existing;
   final Json details;
@@ -74,29 +76,31 @@ class _DishdashaMeasurements extends StatelessWidget {
             );
           },
         ),
-        const SizedBox(height: 16),
-        TextFormField(
-          initialValue: existing['sleeveStyle'],
-          maxLength: 80,
-          decoration: const InputDecoration(
-            labelText: 'Sleeve style',
-            hintText: 'Classic',
+        if (dishdashaOptions) ...[
+          const SizedBox(height: 16),
+          TextFormField(
+            initialValue: existing['sleeveStyle'],
+            maxLength: 80,
+            decoration: const InputDecoration(
+              labelText: 'Sleeve style',
+              hintText: 'Classic',
+            ),
+            onSaved: (value) => details['sleeveStyle'] = value?.trim() ?? '',
           ),
-          onSaved: (value) => details['sleeveStyle'] = value?.trim() ?? '',
-        ),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          isExpanded: true,
-          initialValue: (existing['penPocket'] as String?) ?? '',
-          decoration: const InputDecoration(labelText: 'Pen pocket'),
-          items: const [
-            DropdownMenuItem(value: '', child: Text('Not specified')),
-            DropdownMenuItem(value: 'yes', child: Text('Yes')),
-            DropdownMenuItem(value: 'no', child: Text('No')),
-          ],
-          onChanged: (_) {},
-          onSaved: (value) => details['penPocket'] = value ?? '',
-        ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: (existing['penPocket'] as String?) ?? '',
+            decoration: const InputDecoration(labelText: 'Pen pocket'),
+            items: const [
+              DropdownMenuItem(value: '', child: Text('Not specified')),
+              DropdownMenuItem(value: 'yes', child: Text('Yes')),
+              DropdownMenuItem(value: 'no', child: Text('No')),
+            ],
+            onChanged: (_) {},
+            onSaved: (value) => details['penPocket'] = value ?? '',
+          ),
+        ],
         FormField<bool>(
           initialValue: existing['customerAgreed'] == true,
           onSaved: (value) => details['customerAgreed'] = value == true,

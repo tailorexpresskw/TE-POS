@@ -31,6 +31,11 @@ export const orders = sqliteTable('orders', {
   deliveryDetails:text('delivery_details').notNull().default('{}'),
   homeServiceDetails:text('home_service_details').notNull().default('{}'),
 });
+export const invoiceSignatures = sqliteTable('invoice_signatures', {
+  orderId:text('order_id').primaryKey().notNull().references(()=>orders.id),
+  strokes:text('strokes').notNull(),invoiceVersion:integer('invoice_version').notNull(),
+  signedAt:text('signed_at').notNull(),recordedBy:text('recorded_by').notNull().references(()=>members.id),
+});
 export const workItems = sqliteTable('work_items', {
   id:text('id').primaryKey(),orderId:text('order_id').notNull().references(()=>orders.id),
   lineIndex:integer('line_index').notNull(),quantity:integer('quantity').notNull(),

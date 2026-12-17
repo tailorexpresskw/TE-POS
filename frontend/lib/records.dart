@@ -857,11 +857,27 @@ extension Records on AppState {
     }
   }
 
+  List<Json> invoicePrintLines(List<Json> lines) => lines
+      .map(
+        (line) => {
+          ...line,
+          'arabic': arabicService(line),
+          if (line['tailoring'] is Map && line['measurementFields'] == null)
+            'measurementFields': catalogue
+                .where((item) => item['id'] == line['id'])
+                .firstOrNull?['measurementFields'],
+        },
+      )
+      .toList();
+
   Future<void> receipt(Json sale) async {
     try {
       final detail = Json.from(await Api.get('orders/${sale['id']}'));
       var o = Json.from(detail['order']);
       bool assigning = false;
+      Json? customerSignature = detail['signature'] is Map
+          ? Json.from(detail['signature'])
+          : null;
       final ps = AppState.maps(detail['payments']);
       final files = AppState.maps(detail['attachments']);
       final parent = detail['parent'] is Map
@@ -882,18 +898,7 @@ extension Records on AppState {
       String html({bool mobile = false, bool signature = false}) => invoiceHtml(
         {
           ...o,
-          'lines': lines
-              .map(
-                (l) => {
-                  ...l,
-                  'arabic': arabicService(l),
-                  if (l['tailoring'] is Map)
-                    'measurementFields': catalogue
-                        .where((item) => item['id'] == l['id'])
-                        .firstOrNull?['measurementFields'],
-                },
-              )
-              .toList(),
+          'lines': invoicePrintLines(lines),
           'tailor_name':
               o['tailor_name'] ??
               tailorLabel(o['tailor_id'], fallback: 'Unassigned'),
@@ -902,6 +907,7 @@ extension Records on AppState {
         payments: ps,
         mobile: mobile,
         signature: signature,
+        customerSignature: customerSignature,
         fontBase: Api.uri(
           'boot',
         ).resolve('/pos/assets/assets/fonts').toString(),
@@ -918,6 +924,50 @@ extension Records on AppState {
               ),
               Text(branchTitle),
               Text(documentLabel(o)),
+              if (customerSignature != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SizedBox(
+                    width: 210,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AspectRatio(
+                          aspectRatio: 2.5,
+                          child: CustomPaint(
+                            painter: _SignatureInk(
+                              invoiceSignatureStrokes(customerSignature),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Signed · ${displayDate(customerSignature!['signedAt'])}',
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (detail['canSign'] == true)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FilledButton.tonalIcon(
+                    onPressed: assigning
+                        ? null
+                        : () async {
+                            final signature = await showDialog<Json>(
+                              context: dialogContext,
+                              barrierDismissible: false,
+                              builder: (_) => _InvoiceSignatureDialog(order: o),
+                            );
+                            if (signature == null || !dialogContext.mounted) {
+                              return;
+                            }
+                            refresh(() => customerSignature = signature);
+                          },
+                    icon: const Icon(Icons.draw_outlined, size: 18),
+                    label: const Text('Sign invoice'),
+                  ),
+                ),
               if (parent != null)
                 Row(
                   children: [
@@ -1170,7 +1220,8 @@ extension Records on AppState {
                         : () => browser.printHtml(html(mobile: true)),
                     icon: const Icon(Icons.picture_as_pdf_outlined),
                   ),
-                  if ((o['document_type'] ?? 'invoice') == 'invoice')
+                  if ((o['document_type'] ?? 'invoice') == 'invoice' &&
+                      customerSignature == null)
                     OutlinedButton.icon(
                       onPressed: assigning
                           ? null

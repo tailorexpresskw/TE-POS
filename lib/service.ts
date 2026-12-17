@@ -1,4 +1,6 @@
 import source from './catalogue.json' with {type:'json'};
+import {withTailoringMeasurements} from './tailoring-measurements.ts';
+import {validateSignature} from './invoice-signatures.ts';
 import {METHODS, STATUSES, COUPONS, JOB_STATUSES, ROLES, canonicalRole, isManagerRole, check, integer, text, canAccess, calculate, kuwaitDay,netTotal} from './domain.ts';
 
 import {createTracking} from './tracking.ts';
@@ -46,12 +48,58 @@ function manager(member:Row) {check(isManagerRole(member.role),'Manager access r
 function admin(member:Row) {check(member.role==='admin','Administrator access required.',403);}
 async function catalogue() {
   const overrides=await all('SELECT * FROM prices');
-  return source.map(p=>({...p,...overrides.find(o=>o.id===p.id),active:overrides.find(o=>o.id===p.id)?.active??1}));
+  return source.map(product => {
+    const override = overrides.find(item => item.id === product.id);
+    return {...withTailoringMeasurements(product),...override,active:override?.active??1};
+  });
 }
 async function order(member:Row,id:string) {
   const result=await first("SELECT o.*,COALESCE((SELECT group_concat(DISTINCT m2.name) FROM work_items w JOIN members m2 ON m2.id=w.tailor_id WHERE w.order_id=o.id AND w.status<>'Cancelled'),m.name) tailor_name,m.active tailor_active FROM orders o LEFT JOIN members m ON m.id=o.tailor_id WHERE o.id=?",id); check(result,'Sale not found.',404); await branchAccess(member,result.branch,true); return result;
 }
 function decode(row:Row) {return {...row,lines:JSON.parse(row.lines),delivery_details:JSON.parse(row.delivery_details??'{}'),home_service_details:JSON.parse(row.home_service_details??'{}'),net_total:netTotal(row),due:['refund','cancellation'].includes(row.document_type)?0:Math.max(0,netTotal(row)-row.paid)};}
+function canSignInvoice(sale: Row) {
+  return ['sale','quotation','refund','cancellation'].includes(sale.kind)
+    && !['Voided','Refunded'].includes(sale.status);
+}
+
+async function invoiceSignature(id: string) {
+  const signature = await first('SELECT strokes,signed_at,invoice_version FROM invoice_signatures WHERE order_id=?',id);
+  return signature ? {
+    strokes:JSON.parse(signature.strokes),
+    signedAt:signature.signed_at,
+    invoiceVersion:signature.invoice_version,
+  } : null;
+}
+
+async function signInvoice(member: Row, sale: Row, body: Row) {
+  await branchAccess(member,sale.branch);
+  const version = integer(body.version,'Invoice version');
+  const strokes = validateSignature(body.strokes);
+  const encoded = JSON.stringify(strokes);
+  // A network retry with the same ink returns the original signature.
+  const alreadySigned = async () => {
+    const signed = await invoiceSignature(sale.id);
+    if (signed) check(JSON.stringify(signed.strokes) === encoded,'This invoice already has a customer signature.',409);
+    return signed;
+  };
+  const existing = await alreadySigned();
+  if (existing) return existing;
+  check(canSignInvoice(sale),'This invoice is unavailable for signing.',409);
+  const timestamp = now();
+  const results = await db().batch([
+    stmt(`INSERT INTO invoice_signatures(order_id,strokes,invoice_version,signed_at,recorded_by)
+      SELECT id,?,version,?,? FROM orders WHERE id=? AND version=?
+        AND kind IN ('sale','quotation','refund','cancellation') AND status NOT IN ('Voided','Refunded')
+      ON CONFLICT(order_id) DO NOTHING RETURNING order_id`,
+      encoded,timestamp,member.id,sale.id,version),
+    log(sale.branch,member,'invoice.signed',sale.id,JSON.stringify({version}),true),
+  ]);
+  if (results[0].results.length) return {strokes,signedAt:timestamp,invoiceVersion:version};
+  const duplicate = await alreadySigned();
+  check(duplicate,'This invoice changed. Reopen it before signing.',409);
+  return duplicate;
+}
+
 function dateRange(url:URL) {
   const from=url.searchParams.get('from')||kuwaitDay(); const to=url.searchParams.get('to')||from;
   check(/^\d{4}-\d{2}-\d{2}$/.test(from)&&/^\d{4}-\d{2}-\d{2}$/.test(to)&&from<=to,'Select a valid date range.');
@@ -109,6 +157,7 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
     }
     const returned=parent?await first('SELECT COALESCE(-SUM(amount),0) amount FROM payments WHERE order_id=? AND amount<0 AND instr(reference,?)=1',parent.id,sale.bill):null;
     return {order:{...decode(sale),parent_bill:parent?.bill??'',cash_returned:returned?.amount??0},parent,
+      signature:await invoiceSignature(sale.id),canSign:canSignInvoice(sale),
       related:await all('SELECT id,bill,document_type,charge_kind,total,paid,refunded_total,status,created_at FROM orders WHERE parent_order_id=? ORDER BY created_at',sale.id),
       refundOptions:sale.kind==='sale'?await adjustments.options(sale):[],
       tasks:await tracking.tasks(sale),payments:await all('SELECT * FROM payments WHERE order_id=? ORDER BY created_at',sale.id),attachments:await all('SELECT id,name,type FROM attachments WHERE order_id=?',sale.id)};
@@ -209,6 +258,7 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
   if(path[0]==='orders' && path[1]) {
     const sale=await order(member,path[1]),action=text(body.action,40);
     if(path[2]==='delivery'){check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.write(member,sale,body);}
+    if(action==='sign')return signInvoice(member,sale,body);
     if(['refund','void','cancel','charge'].includes(action)){
       const result=await adjustments.write(member,sale,body);return {...decode(result.order),adjustment:decode(result.document)};
     }

@@ -626,7 +626,9 @@ extension Cashier on AppState {
                           ],
                         ),
                         if (hasMeasurements) ...[
-                          _DishdashaMeasurements(
+                          _TailoringMeasurements(
+                            dishdashaOptions:
+                                product['id'] == 'dishdasha-tailoring',
                             fields: measurementFields,
                             existing: tailoring,
                             details: details,
@@ -1702,7 +1704,19 @@ extension Cashier on AppState {
         'tailorId': draftTailorId,
         'branch': branch!['id'],
         'kind': kind,
-        'lines': cart,
+        'lines': cart
+            .map(
+              (item) => {
+                'id': item['id'],
+                'price': item['price'],
+                'qty': item['qty'],
+                if (item['tailoring'] != null)
+                  'tailoring': item['tailoring']
+                else
+                  'note': item['note'],
+              },
+            )
+            .toList(),
         'customerId': customer?['id'],
         'coupon': coupon,
         'discount': discount,

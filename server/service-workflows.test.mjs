@@ -186,3 +186,50 @@ test('Reception and the assigned Supervisor can start and mark work ready',async
     assert.equal(app.storage.sqlite.prepare('SELECT SUM(amount) amount FROM work_credits WHERE order_id=?').get(sale.id).amount,6000);
   }finally{await app.close();}
 });
+
+test('all tailoring products have garment fields and office staff can sign the issued invoice once', async () => {
+  const {app,members,call,invoice,detail} = await fixture();
+  try {
+    const boot = await call('boot','reception');
+    const catalogue = boot.catalogue.filter(product => product.category === 'Tailoring');
+    assert.ok(catalogue.length >= 18);
+    for (const product of catalogue) {
+      assert.ok(product.measurementFields.length > 0,product.name);
+      assert.equal(new Set(product.measurementFields.map(field => field.id)).size,product.measurementFields.length);
+    }
+    const blouse = catalogue.find(product => product.id === '1336');
+    const trousers = catalogue.find(product => product.id === '1335');
+    const fields = product => product.measurementFields.map(field => field.id);
+    assert.ok(fields(blouse).includes('bust') && fields(blouse).includes('sleeveLength'));
+    assert.ok(!fields(blouse).includes('inseam'));
+    assert.ok(fields(trousers).includes('inseam') && !fields(trousers).includes('bust'));
+
+    const line = {id:blouse.id,qty:1,price:5000,tailoring:{measurements:{bust:'38.5',sleeveLength:'23'}}};
+    await call('orders','reception',invoice({lines:[{...line,tailoring:{measurements:{inseam:'25'}}}]}),400);
+    const sale = await call('orders','reception',invoice({tailorId:members.tailora,lines:[line]}));
+    assert.equal(sale.lines[0].tailoring.measurements.bust,'38.5');
+    assert.deepEqual(sale.lines[0].measurementFields.map(field => field.id),['bust','sleeveLength']);
+    assert.match((await detail(sale.id,'tailora')).job.tasks[0].note,/Bust: 38.5"/);
+
+    const route = 'orders/'+sale.id;
+    const strokes = [[[100,100],[200,210],[350,95]],[[400,100],[420,95]]];
+    const sign = {action:'sign',version:sale.version,strokes};
+    assert.equal((await call(route,'reception')).signature,null);
+    await call(route,'other',sign,403);
+    await call(route,'tailora',sign,403);
+    await call(route,'reception',{...sign,version:sign.version+1},409);
+    await call(route,'reception',{...sign,strokes:[[[10,10]]]},400);
+    await call(route,'reception',{...sign,strokes:[[[10,10],[2001,40]]]},400);
+    const [signed,retry] = await Promise.all([call(route,'reception',sign),call(route,'reception',sign)]);
+    assert.deepEqual(signed,retry);
+    assert.deepEqual(signed.strokes,strokes);
+    assert.deepEqual((await call(route,'reception')).signature,signed);
+    await call(route,'reception',{...sign,strokes:[[[5,10],[100,50]]]},409);
+    assert.equal(app.storage.sqlite.prepare("SELECT COUNT(*) n FROM audit WHERE action='invoice.signed' AND entity=?").get(sale.id).n,1);
+    const data = await call('data?branch=zahra','reception');
+    assert.ok(!JSON.stringify(data).includes(JSON.stringify(strokes)));
+    assert.ok(!JSON.stringify(await call(route+'/customer-status','reception')).includes(JSON.stringify(strokes)));
+  } finally {
+    await app.close();
+  }
+});

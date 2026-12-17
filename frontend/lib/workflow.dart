@@ -1013,13 +1013,14 @@ extension Workflow on AppState {
                 invoiceHtml(
                   {
                     ...order,
-                    'lines': AppState.maps(
-                      order['lines'],
-                    ).map((l) => {...l, 'arabic': arabicService(l)}).toList(),
+                    'lines': invoicePrintLines(AppState.maps(order['lines'])),
                   },
                   branchLabel(order['branch']),
                   payments: payments,
                   mobile: true,
+                  customerSignature: detail['signature'] is Map
+                      ? Json.from(detail['signature'])
+                      : null,
                   fontBase: Api.uri(
                     'boot',
                   ).resolve('/pos/assets/assets/fonts').toString(),
