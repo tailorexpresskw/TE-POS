@@ -369,6 +369,33 @@ void main() {
           expect(savedMember?['permissions'], {'refund': true, 'cancel': true});
           appState.update(() => appState.screen = 6);
           await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Add staff access'));
+          await tester.tap(find.text('Add staff access'));
+          await tester.pumpAndSettle();
+          await tester.enterText(fields.at(0), 'New Accountant');
+          await tester.enterText(fields.at(1), 'a');
+          await tester.enterText(fields.at(2), '1234');
+          final staffRoleField = find.descendant(
+            of: dialog,
+            matching: find.byType(DropdownButtonFormField<String>),
+          );
+          await tester.ensureVisible(staffRoleField);
+          await tester.tap(staffRoleField);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Accounting').last);
+          await tester.pumpAndSettle();
+          final accountingBranch = find
+              .descendant(of: dialog, matching: find.byType(CheckboxListTile))
+              .first;
+          await tester.ensureVisible(accountingBranch);
+          await tester.tap(accountingBranch);
+          await tester.tap(find.text('Save staff access'));
+          await tester.pumpAndSettle();
+          expect(dialog, findsNothing);
+          expect(savedMember?['username'], 'a');
+          expect(savedMember?['password'], '1234');
+          expect(savedMember?['role'], 'accounting');
+          expect(savedMember?['branches'], ['zahra']);
           final blockedLogin = find.text('Sign-in blocked by working hours');
           await tester.ensureVisible(blockedLogin);
           expect(blockedLogin.hitTestable(), findsOneWidget);

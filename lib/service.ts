@@ -465,7 +465,7 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     const name=text(body.name,100),email=text(existing?.email??body.email,200).toLowerCase(),role=canonicalRole(text(body.role,20)),branches=body.branches;
     const username=text(body.username??existing?.username,50).toLowerCase();
     check(name&&(username||(email&&!email.endsWith('@users.invalid')))&&(!email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),'Enter a name and username.');
-    const minimumUsernameLength=role==='tailor'?1:3;
+    const minimumUsernameLength=role==='admin'?3:1;
     check(!username||(username.length>=minimumUsernameLength&&/^[a-z0-9][a-z0-9._-]*$/.test(username)),
       `Use a username with ${minimumUsernameLength}–50 letters, numbers, dots, hyphens or underscores.`);
     check(ROLES.includes(role),'Invalid role.');
@@ -473,10 +473,10 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
     check(Array.isArray(branches)&&new Set(branches).size===branches.length&&branches.every(b=>available.some(x=>x.id===b&&x.active===1)),'Invalid branch assignments.'); check(role==='admin'||branches.length>0,'Assign at least one branch.');
     const password=body.password??'';
     const minimum=minimumPasswordLength(role);
-    const roleChangePassword='Set a new password with at least 12 characters when changing a tailor account to another role.';
+    const roleChangePassword=`Set a new password with at least ${minimum} characters when granting Admin access.`;
     check(typeof password==='string'&&password.length<=256,'Invalid password.');
     check(existing||password.length>=minimum,`Set an initial password with at least ${minimum} characters.`);
-    check(existing?.role!=='tailor'||role==='tailor'||password,roleChangePassword);
+    check(!existing||role!=='admin'||existing.role==='admin'||password,roleChangePassword);
     check(!password||password.length>=minimum,`Use a password with at least ${minimum} characters.`);
     const permissions=body.permissions??JSON.parse(existing?.permissions??'{}');
     check(permissions&&typeof permissions==='object'&&!Array.isArray(permissions)&&Object.keys(permissions).every(k=>['refund','cancel'].includes(k))&&Object.values(permissions).every(v=>typeof v==='boolean'),'Invalid staff permissions.');
@@ -490,7 +490,7 @@ async function write(member:Row,path:string[],body:Row):Promise<any> {
         VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
         user_id=COALESCE(excluded.user_id,members.user_id),username=excluded.username,name=excluded.name,
         role=excluded.role,branches=excluded.branches,active=excluded.active,permissions=excluded.permissions
-        WHERE members.role<>'tailor' OR excluded.role='tailor' OR excluded.user_id IS NOT NULL`,
+        WHERE excluded.role<>'admin' OR members.role='admin' OR excluded.user_id IS NOT NULL`,
         id,hash?id:null,email||`${id}@users.invalid`,username||null,name,role,JSON.stringify(branches),body.active===0?0:1,JSON.stringify(grants)),
     ];
     if(hash)operations.push(

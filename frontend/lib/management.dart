@@ -317,11 +317,11 @@ extension Management on AppState {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) {
-          final minimumUsernameLength = role == 'tailor' ? 1 : 3;
-          final minimumPasswordLength = role == 'tailor' ? 4 : 12;
+          final minimumUsernameLength = role == 'admin' ? 3 : 1;
+          final minimumPasswordLength = role == 'admin' ? 12 : 4;
           final requiresPassword =
               existing == null ||
-              (existing['role'] == 'tailor' && role != 'tailor');
+              (role == 'admin' && existing['role'] != 'admin');
 
           Future<void> submit() async {
             final enteredName = name.text.trim();
@@ -466,7 +466,10 @@ extension Management on AppState {
                                       .toList(),
                               onChanged: addingTailor
                                   ? null
-                                  : (v) => set(() => role = v!),
+                                  : (v) => set(() {
+                                      role = v!;
+                                      error = null;
+                                    }),
                             ),
                             const SizedBox(height: 12),
                             if (role != 'admin')

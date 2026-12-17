@@ -27,7 +27,7 @@ export function lineValues(order:any):number[] {
 }
 export function netTotal(order:any) {return ['Voided','Refunded'].includes(order.status)?0:Math.max(0,order.total-(order.refunded_total??0));}
 export const ROLES = ['admin','manager','supervisor','reception','tailor','accounting'];
-export function minimumPasswordLength(role:string) {return role==='tailor'?4:12;}
+export function minimumPasswordLength(role:string) {return role==='admin'?12:4;}
 export function canonicalRole(role:string) {return role==='cashier'?'reception':role;}
 export function isManagerRole(role:string) {return ['admin','manager','supervisor'].includes(canonicalRole(role));}
 export const COUPONS = [{id:'dar-usha',name:'Dar Usha',percent:15}, {id:'family',name:'Family and Friends',percent:20}];

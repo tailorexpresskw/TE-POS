@@ -102049,47 +102049,44 @@ $1(a){var s=this
 return new A.eK(new A.afl(s.a,s.b,s.c,s.d,s.e,s.f,s.r,s.w,s.x),null)},
 $S:30}
 A.afl.prototype={
-$2(a1,a2){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e=this,d=null,c=e.a,b=c.a==="tailor",a=b?1:3,a0=b?4:12
-b=e.b
-s=b==null
-r=!s
-if(r)q=J.c(b.h(0,"role"),"tailor")&&c.a!=="tailor"
-else q=!0
-p=e.c
-o=e.d
-n=e.e
-m=e.f
-l=e.r
-k=new A.afn(c,p,o,b,a,q,n,a0,m,a2,l,a1)
-j=!c.c
-i=e.w
-if(i)h="Add tailor account"
-else h=s?"Add staff access":"Edit staff access"
-h=A.fr(h,a1,j)
-p=A.hq(d,B.aX,!1,d,!0,B.J,d,A.i7(),p,d,d,d,d,d,2,B.ON,B.V,!0,d,!0,d,!1,d,B.aV,d,d,d,d,d,d,d,d,1,d,d,!1,"\u2022",d,d,d,d,d,!1,d,d,!1,d,!0,d,B.aq,d,d,d,d,d,d,d,d,d,d,d,d,!0,B.M,d,B.bi,d,d,d,d)
-o=A.hq(!1,B.aX,!1,d,!0,B.J,d,A.i7(),o,d,d,d,d,d,2,A.hf(d,d,d,d,d,d,d,d,!0,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,(s?d:b.h(0,"username"))==null&&r?"Add a username, or keep using the existing email login.":""+a+"\u201350 letters, numbers, dots, hyphens or underscores",d,d,d,d,d,d,d,d,d,d,d,d,d,"Username",!0,!0,d,d,d,d,d,d,d,d,d,d,d,d,d,d),B.V,!0,d,!1,d,!1,d,B.aV,d,d,d,d,d,d,d,d,1,d,d,!1,"\u2022",d,d,d,d,d,!1,d,d,!1,d,!0,d,B.aq,d,d,d,d,d,d,d,d,d,d,d,d,!0,B.M,d,B.bi,d,d,d,d)
-b=s?"Initial password":"New password"
-s="At least "+a0
-b=A.hq(d,B.aX,!1,d,!0,B.J,d,A.i7(),n,d,d,d,d,d,2,A.hf(d,d,d,d,d,d,d,d,!0,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,q?s+" characters":s+" characters, or leave blank",d,d,d,d,d,d,d,d,d,d,d,d,d,b,!0,!0,d,d,d,d,d,d,d,d,d,d,d,d,d,d),B.V,!0,d,!0,d,!1,d,B.aV,d,d,d,d,d,d,d,d,1,d,d,!0,"\u2022",d,d,d,d,d,!1,d,d,!1,d,!0,d,B.aq,d,d,d,d,d,d,d,d,d,d,d,d,!0,B.M,d,B.bi,d,d,d,d)
-s=c.a
-n=t.s
-g=t.fo
-g=A.V(new A.M(A.b(["reception","tailor","manager","supervisor","accounting","admin"],n),new A.afb(),g),g.i("ao.E"))
-i=i?d:new A.afc(c,a2)
-f=t.p
-i=A.b([p,B.aT,o,B.aT,b,B.aT,A.iT(B.OS,s,!0,g,i,d,d,t.N),B.aS],f)
-if(c.a!=="admin")i.push(B.a4T)
-if(c.a!=="admin"){b=e.x.ghA()
-B.b.P(i,new A.M(b,new A.afd(m,a2),A.I(b).i("M<1,e>")))}if(!B.b.m(A.b(["admin","tailor","accounting"],n),c.a))B.b.P(i,A.b([B.cE,B.a4A,A.wO(B.L,new A.afe(a2,l),B.a4K,J.c(l.h(0,"refund"),!0)),A.wO(B.L,new A.aff(a2,l),B.a5d,J.c(l.h(0,"cancel"),!0))],f))
-if(r)i.push(A.wO(B.L,new A.afg(c,a2),B.a7d,c.b))
-b=A.cM(A.a8(i,B.p,B.f,B.l,0,B.k),B.fW,d,B.I)
-s=A.b([],f)
-r=c.d
-if(r!=null)s.push(A.aW(d,d,new A.a6(B.ly,A.n(r,d,d,d,B.cU,d,d,d),d),!1,d,d,d,!1,d,!1,d,d,d,d,d,d,d,d,d,!0,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,d,B.u,d))
-c=c.c
-r=c?d:k
-s.push(A.eV(!1,A.n(c?"Saving\u2026":"Save staff access",d,d,d,d,d,d,d),B.o,d,d,d,d,d,r,d,d))
-return A.aS7(j,A.e0(d,d,new A.bX(B.Fk,A.a8(A.b([h,new A.cx(1,B.a9,b,d),new A.a6(B.aq,A.a8(s,B.p,B.f,B.N,0,B.k),d)],f),B.p,B.f,B.N,0,B.k),d),d,d,d,d,B.aJ,d,d,d),d,t.z)},
+$2(a1,a2){var s,r,q,p,o,n,m,l,k,j,i,h=this,g=null,f=h.a,e=f.a==="admin",d=e?3:1,c=e?12:4,b=h.b,a=b==null,a0=!a
+if(a0)s=e&&!J.c(b.h(0,"role"),"admin")
+else s=!0
+e=h.c
+r=h.d
+q=h.e
+p=h.f
+o=h.r
+n=new A.afn(f,e,r,b,d,s,q,c,p,a2,o,a1)
+m=!f.c
+l=h.w
+if(l)k="Add tailor account"
+else k=a?"Add staff access":"Edit staff access"
+k=A.fr(k,a1,m)
+e=A.hq(g,B.aX,!1,g,!0,B.J,g,A.i7(),e,g,g,g,g,g,2,B.ON,B.V,!0,g,!0,g,!1,g,B.aV,g,g,g,g,g,g,g,g,1,g,g,!1,"\u2022",g,g,g,g,g,!1,g,g,!1,g,!0,g,B.aq,g,g,g,g,g,g,g,g,g,g,g,g,!0,B.M,g,B.bi,g,g,g,g)
+r=A.hq(!1,B.aX,!1,g,!0,B.J,g,A.i7(),r,g,g,g,g,g,2,A.hf(g,g,g,g,g,g,g,g,!0,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,(a?g:b.h(0,"username"))==null&&a0?"Add a username, or keep using the existing email login.":""+d+"\u201350 letters, numbers, dots, hyphens or underscores",g,g,g,g,g,g,g,g,g,g,g,g,g,"Username",!0,!0,g,g,g,g,g,g,g,g,g,g,g,g,g,g),B.V,!0,g,!1,g,!1,g,B.aV,g,g,g,g,g,g,g,g,1,g,g,!1,"\u2022",g,g,g,g,g,!1,g,g,!1,g,!0,g,B.aq,g,g,g,g,g,g,g,g,g,g,g,g,!0,B.M,g,B.bi,g,g,g,g)
+b=a?"Initial password":"New password"
+a="At least "+c
+b=A.hq(g,B.aX,!1,g,!0,B.J,g,A.i7(),q,g,g,g,g,g,2,A.hf(g,g,g,g,g,g,g,g,!0,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,s?a+" characters":a+" characters, or leave blank",g,g,g,g,g,g,g,g,g,g,g,g,g,b,!0,!0,g,g,g,g,g,g,g,g,g,g,g,g,g,g),B.V,!0,g,!0,g,!1,g,B.aV,g,g,g,g,g,g,g,g,1,g,g,!0,"\u2022",g,g,g,g,g,!1,g,g,!1,g,!0,g,B.aq,g,g,g,g,g,g,g,g,g,g,g,g,!0,B.M,g,B.bi,g,g,g,g)
+a=f.a
+q=t.s
+j=t.fo
+j=A.V(new A.M(A.b(["reception","tailor","manager","supervisor","accounting","admin"],q),new A.afb(),j),j.i("ao.E"))
+l=l?g:new A.afc(f,a2)
+i=t.p
+l=A.b([e,B.aT,r,B.aT,b,B.aT,A.iT(B.OS,a,!0,j,l,g,g,t.N),B.aS],i)
+if(f.a!=="admin")l.push(B.a4T)
+if(f.a!=="admin"){e=h.x.ghA()
+B.b.P(l,new A.M(e,new A.afd(p,a2),A.I(e).i("M<1,e>")))}if(!B.b.m(A.b(["admin","tailor","accounting"],q),f.a))B.b.P(l,A.b([B.cE,B.a4A,A.wO(B.L,new A.afe(a2,o),B.a4K,J.c(o.h(0,"refund"),!0)),A.wO(B.L,new A.aff(a2,o),B.a5d,J.c(o.h(0,"cancel"),!0))],i))
+if(a0)l.push(A.wO(B.L,new A.afg(f,a2),B.a7d,f.b))
+e=A.cM(A.a8(l,B.p,B.f,B.l,0,B.k),B.fW,g,B.I)
+b=A.b([],i)
+a=f.d
+if(a!=null)b.push(A.aW(g,g,new A.a6(B.ly,A.n(a,g,g,g,B.cU,g,g,g),g),!1,g,g,g,!1,g,!1,g,g,g,g,g,g,g,g,g,!0,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,g,B.u,g))
+f=f.c
+a=f?g:n
+b.push(A.eV(!1,A.n(f?"Saving\u2026":"Save staff access",g,g,g,g,g,g,g),B.o,g,g,g,g,g,a,g,g))
+return A.aS7(m,A.e0(g,g,new A.bX(B.Fk,A.a8(A.b([k,new A.cx(1,B.a9,e,g),new A.a6(B.aq,A.a8(b,B.p,B.f,B.N,0,B.k),g)],i),B.p,B.f,B.N,0,B.k),g),g,g,g,g,B.aJ,g,g,g),g,t.z)},
 $S:612}
 A.afn.prototype={
 a0S(){var s=0,r=A.v(t.H),q,p=2,o=[],n=this,m,l,k,j,i,h,g,f,e,d,c,b,a,a0,a1
@@ -102175,9 +102172,11 @@ A.afc.prototype={
 $1(a){return this.b.$1(new A.afa(this.a,a))},
 $S:15}
 A.afa.prototype={
-$0(){var s=this.b
-s.toString
-return this.a.a=s},
+$0(){var s,r=this.b
+r.toString
+s=this.a
+s.a=r
+s.d=null},
 $S:0}
 A.afd.prototype={
 $1(a){var s=null,r=this.a

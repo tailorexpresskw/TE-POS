@@ -38,7 +38,12 @@ test('username accounts and branch managers retain Admin-only user creation',asy
     assert.equal((await call('dashboard?branch=zahra','manager')).totals.total,2400);
     const access={name:'Tailor',username:'t',password:'1234',role:'tailor',branches:['zahra']};
     await call('members','admin',{...access,password:'123'},400);
-    await call('members','admin',{...access,username:'ordinary.staff',role:'reception'},400);
+    await call('members','admin',{...access,username:'new-admin',role:'admin',branches:[]},400);
+    for(const [username,role] of [['a','accounting'],['r','reception'],['m','manager'],['s','supervisor']]){
+      await call('members','admin',{...access,name:role,username,role});
+      await login(role+'-short',username,access.password);
+      assert.equal((await call('boot',role+'-short')).member.role,role);
+    }
     app.storage.sqlite.exec("CREATE TRIGGER reject_test_credential BEFORE INSERT ON credentials BEGIN SELECT RAISE(ABORT,'credential write failed'); END");
     await call('members','admin',access,500);
     assert.equal(app.storage.sqlite.prepare('SELECT id FROM members WHERE username=?').get(access.username),undefined);
@@ -59,14 +64,18 @@ test('username accounts and branch managers retain Admin-only user creation',asy
     const admin=await call('admin','admin');assert.ok(admin.members.some(m=>m.id===manager.id&&m.username==='manager.new'));
     assert.ok(!JSON.stringify(admin).includes(password));
 
-    const promote={...access,id:tailor.id,username:'staff.tailor',role:'supervisor'};
+    const supervisor={...access,id:tailor.id,role:'supervisor',password:''};
+    await call('members','admin',supervisor);
+    assert.equal((await call('boot','tailor')).member.role,'supervisor');
+
+    const promote={...access,id:tailor.id,username:'staff.tailor',role:'admin',branches:[]};
     await call('members','admin',{...promote,password:''},400);
     await call('members','admin',promote,400);
     await call('members','admin',{...promote,password});
     await call('boot','tailor',undefined,401);
     await call('auth/login','anonymous',{username:promote.username,password:access.password},401);
     await login('tailor',promote.username);
-    assert.equal((await call('boot','tailor')).member.role,'supervisor');
+    assert.equal((await call('boot','tailor')).member.role,'admin');
   }finally{await app.close();}
 });
 
