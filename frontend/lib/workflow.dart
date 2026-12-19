@@ -380,54 +380,136 @@ extension Workflow on AppState {
     );
   }
 
-  Widget tailorDashboard() => SingleChildScrollView(
-    padding: const EdgeInsets.all(18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            const Text(
-              'Tailor Dashboard',
-              style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
-            ),
-            Text(
-              '${member['name']} - $branchName',
-              style: const TextStyle(color: muted),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => run(loadData),
-              icon: const Icon(Icons.refresh, size: 17),
-              label: const Text('Refresh'),
-            ),
-            FilledButton.icon(
-              onPressed: () => goScreen(7),
-              icon: const Icon(Icons.content_cut, size: 17),
-              label: const Text('My tracking'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        jobMetrics(),
-        if ((jobSummary['overdue'] ?? 0) > 0)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 15),
-            child: badge(
-              '${jobSummary['overdue']} jobs past their collection date',
-              color: Colors.orange,
-            ),
+  Widget tailorQueue() {
+    final scope = Theme.of(context).colorScheme;
+    final pending = jobs.where(
+      (job) =>
+          ['Pending', 'In Progress', 'On Hold'].contains(job['job_status']),
+    );
+    final waiting = jobs.where((job) => job['job_status'] == 'Awaiting Review');
+    final finished = jobs.where((job) => job['job_status'] == 'Completed');
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'My Tailor Tracking',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          branchName,
+                          style: TextStyle(color: scope.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh jobs',
+                    onPressed: busy ? null : () => run(loadData),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: MediaQuery.sizeOf(context).width < 560
+                        ? double.infinity
+                        : 315,
+                    child: SearchInput(
+                      value: jobSearch,
+                      label: 'Find invoice or customer',
+                      onSubmitted: (_) => searchJobs(),
+                      onChanged: (value) => jobSearch = value,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 190,
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: jobFilter,
+                      decoration: const InputDecoration(
+                        labelText: 'Job status',
+                      ),
+                      items: [
+                        for (final status in ['All', ...jobStatuses])
+                          DropdownMenuItem(
+                            value: status,
+                            child: Text(
+                              status == 'All'
+                                  ? 'All jobs'
+                                  : workStatusLabel(status),
+                            ),
+                          ),
+                      ],
+                      onChanged: busy
+                          ? null
+                          : (status) {
+                              if (status != null) selectJobFilter(status);
+                            },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (jobs.isEmpty)
+                empty(
+                  jobFilter == 'All' && jobSearch.isEmpty
+                      ? 'No jobs assigned to you at this branch yet.'
+                      : 'No jobs match this search or status.',
+                )
+              else ...[
+                ...pending
+                    .followedBy(waiting)
+                    .followedBy(finished)
+                    .map(jobCard),
+                if (jobOffset > 0 || jobOffset + jobs.length < jobMatched)
+                  Wrap(
+                    spacing: 10,
+                    children: [
+                      if (jobOffset > 0)
+                        TextButton(
+                          onPressed: () {
+                            update(() => jobOffset -= 500);
+                            run(loadData);
+                          },
+                          child: const Text('Previous'),
+                        ),
+                      if (jobOffset + jobs.length < jobMatched)
+                        TextButton(
+                          onPressed: () {
+                            update(() => jobOffset += 500);
+                            run(loadData);
+                          },
+                          child: const Text('Next'),
+                        ),
+                    ],
+                  ),
+              ],
+            ],
           ),
-        const SizedBox(height: 20),
-        jobPreview(
-          'My current jobs',
-          jobs.where((j) => j['job_status'] != 'Completed').take(10).toList(),
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
+
   Widget jobPreview(String title, List<Json> rows) => panel(
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -512,13 +594,17 @@ extension Workflow on AppState {
           spacing: 8,
           runSpacing: 8,
           children: [
+            if (isTailor)
+              ...tailorWorkButtons(
+                job,
+                AppState.maps(job['tasks']),
+                nextOnly: true,
+              ),
             OutlinedButton.icon(
               onPressed: () => jobDetail(job),
               icon: const Icon(Icons.history, size: 15),
-              label: const Text('Job details'),
+              label: Text(isTailor ? 'Work details' : 'Job details'),
             ),
-            if (isTailor)
-              ...tailorWorkButtons(job, AppState.maps(job['tasks'])),
             if (isTailor &&
                 job['order_status'] == 'Ongoing' &&
                 job['ready_eligible'] == true)
@@ -535,23 +621,6 @@ extension Workflow on AppState {
               TextButton(
                 onPressed: () => receipt(job),
                 child: const Text('Invoice / WhatsApp'),
-              ),
-            if (isTailor &&
-                (AppState.maps(job['tasks']).isEmpty
-                    ? ![
-                        'Completed',
-                        'Awaiting Review',
-                      ].contains(job['job_status'])
-                    : AppState.maps(job['tasks']).any(
-                        (task) => [
-                          'Pending',
-                          'In Progress',
-                          'On Hold',
-                        ].contains(task['status']),
-                      )))
-              FilledButton(
-                onPressed: () => updateJob(job),
-                child: const Text('Update progress'),
               ),
           ],
         ),
@@ -844,6 +913,7 @@ extension Workflow on AppState {
     Json job,
     List<Json> tasks, {
     Future<void> Function()? onSaved,
+    bool nextOnly = false,
   }) {
     if (['Closed', 'Delivered'].contains(job['order_status'])) return [];
     final unfinished = tasks
@@ -855,9 +925,13 @@ extension Workflow on AppState {
     final startable = unfinished
         .where((task) => task['status'] != 'In Progress')
         .toList();
+    final working = unfinished
+        .where((task) => task['status'] == 'In Progress')
+        .toList();
+    final readyTasks = nextOnly ? working : unfinished;
     return [
-      if (startable.isNotEmpty)
-        OutlinedButton.icon(
+      if (startable.isNotEmpty && (!nextOnly || working.isEmpty))
+        FilledButton.tonalIcon(
           onPressed: busy
               ? null
               : () => setTailorWork(
@@ -867,15 +941,19 @@ extension Workflow on AppState {
                   onSaved: onSaved,
                 ),
           icon: const Icon(Icons.play_arrow_outlined, size: 18),
-          label: const Text('Start work'),
+          label: Text(
+            startable.every((task) => task['status'] == 'On Hold')
+                ? 'Resume work'
+                : 'Start work',
+          ),
         ),
-      if (unfinished.isNotEmpty)
+      if (readyTasks.isNotEmpty)
         FilledButton.icon(
           onPressed: busy
               ? null
               : () => setTailorWork(
                   job,
-                  unfinished,
+                  readyTasks,
                   ready: true,
                   onSaved: onSaved,
                 ),

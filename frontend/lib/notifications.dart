@@ -7,12 +7,29 @@ extension NotificationInbox on AppState {
     try {
       final data = Json.from(await Api.get('notifications'));
       if (mounted && authenticated && member['id'] == user) {
+        final items = AppState.maps(
+          data['items'],
+        ).where((item) => (item['read_at'] ?? '') == '').toList();
+        final previous = notificationItems.map((item) => item['id']).toSet();
+        final refreshJobs =
+            isTailor &&
+            !busy &&
+            branch != null &&
+            items.any(
+              (item) =>
+                  item['branch'] == branch?['id'] &&
+                  [
+                    'assigned',
+                    'work_changed',
+                    'work_cancelled',
+                  ].contains(item['type']) &&
+                  !previous.contains(item['id']),
+            );
         update(() {
-          notificationItems = AppState.maps(
-            data['items'],
-          ).where((item) => (item['read_at'] ?? '') == '').toList();
+          notificationItems = items;
           unreadNotifications = (data['unread'] as num?)?.toInt() ?? 0;
         });
+        if (refreshJobs) await loadData();
       }
     } catch (e) {
       if (e is ApiException && e.code == 'STALE_SESSION') return;

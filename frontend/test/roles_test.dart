@@ -257,7 +257,7 @@ void main() {
             ? 'Branch Manager Dashboard'
             : role == 'supervisor'
             ? 'Supervisor Dashboard'
-            : 'Tailor Dashboard';
+            : 'My Tailor Tracking';
         expect(find.text(title), findsOneWidget);
         expect(tester.takeException(), isNull);
         if (role == 'reception') {
@@ -314,9 +314,11 @@ void main() {
             'all',
           );
         }
-        await tester.ensureVisible(find.text('Pending').first);
-        await tester.tap(find.text('Pending').first);
-        await tester.pumpAndSettle();
+        if (role != 'tailor') {
+          await tester.ensureVisible(find.text('Pending').first);
+          await tester.tap(find.text('Pending').first);
+          await tester.pumpAndSettle();
+        }
         expect(
           find.text(
             role == 'tailor'
@@ -330,6 +332,8 @@ void main() {
         if (role == 'tailor') {
           expect(find.text('Assign tailor'), findsNothing);
           expect(find.text('Invoice / WhatsApp'), findsNothing);
+          expect(find.text('Mark ready'), findsNothing);
+          expect(find.text('Work details'), findsOneWidget);
           await tester.ensureVisible(find.text('Start work'));
           await tester.tap(find.text('Start work'));
           await tester.pumpAndSettle();
@@ -339,7 +343,7 @@ void main() {
           await tester.tap(find.text('Mark ready'));
           await tester.pumpAndSettle();
           expect(status, 'Awaiting Review');
-          expect(find.text('Ready for review'), findsOneWidget);
+          expect(find.text('Ready for review').hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
         if (role == 'admin') {

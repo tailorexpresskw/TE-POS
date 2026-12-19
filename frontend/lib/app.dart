@@ -269,7 +269,10 @@ class AppState extends State<PosApp> {
   void notice(Object message, {bool error = false}) {
     messenger.currentState?.showSnackBar(
       SnackBar(
-        content: Text(message.toString().replaceFirst('Exception: ', '')),
+        content: Text(
+          message.toString().replaceFirst('Exception: ', ''),
+          style: const TextStyle(color: Colors.white),
+        ),
         backgroundColor: error ? Colors.red.shade700 : ink,
       ),
     );
@@ -369,6 +372,7 @@ class AppState extends State<PosApp> {
         }
         boot = data;
         if ((screen == 6 || screen == 8) && !isAdmin) screen = 0;
+        if (isTailor) screen = 7;
         if (isAccounting && ![0, 3, 5].contains(screen)) screen = 0;
         posThemeMode.value = switch (data['theme']) {
           'light' => ThemeMode.light,
@@ -433,8 +437,15 @@ class AppState extends State<PosApp> {
         ? '&status=${jobFilter == "All" ? "" : Uri.encodeComponent(jobFilter)}&offset=$jobOffset&q=${Uri.encodeComponent(jobSearch)}'
         : '';
     if (isTailor) {
+      final filter = jobFilter, offset = jobOffset, search = jobSearch;
       final work = Json.from(await Api.get('tracking?branch=$target$query'));
-      if (branch?['id'] != target) return;
+      if (!isTailor ||
+          branch?['id'] != target ||
+          filter != jobFilter ||
+          offset != jobOffset ||
+          search != jobSearch) {
+        return;
+      }
       update(() {
         jobs = maps(work['jobs']);
         jobSummary = Json.from(work['summary'] ?? {});
@@ -878,7 +889,7 @@ class AppState extends State<PosApp> {
             Column(
               children: [
                 header(),
-                if (screen != 2) navigation(),
+                if (screen != 2 && !isTailor) navigation(),
                 Expanded(
                   child: failure != null
                       ? Center(
@@ -918,7 +929,7 @@ class AppState extends State<PosApp> {
                           ),
                         )
                       : isTailor
-                      ? (screen == 0 ? tailorDashboard() : trackingScreen())
+                      ? tailorQueue()
                       : screen == 7
                       ? trackingScreen()
                       : screen == 2

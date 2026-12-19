@@ -75,7 +75,7 @@ try{
     }finally{socket.close();}
   }
   const has=text=>`(document.body.innerText.includes(${JSON.stringify(text)})||[...document.querySelectorAll('input,textarea')].some(e=>(e.value||'').includes(${JSON.stringify(text)}))||[...document.querySelectorAll('[aria-label]')].some(e=>(e.getAttribute('aria-label')||'').includes(${JSON.stringify(text)})))`;
-  async function account(role){await send('Network.setCookie',{name:'te_pos_session',value:sessions[role],url:base,httpOnly:true,sameSite:'Strict'});await send('Page.navigate',{url:base+'/pos/'});await wait("!!document.querySelector('flt-semantics-placeholder')");await evaluate("document.querySelector('flt-semantics-placeholder').click()");if(role!=='tailor')await click('Zahra Complex');await wait(has(role==='admin'?'Admin Dashboard':role==='reception'?'Reception Dashboard':role==='manager'?'Branch Manager Dashboard':role==='supervisor'?'Supervisor Dashboard':'Tailor Dashboard'));await sleep(400);}
+  async function account(role){await send('Network.setCookie',{name:'te_pos_session',value:sessions[role],url:base,httpOnly:true,sameSite:'Strict'});await send('Page.navigate',{url:base+'/pos/'});await wait("!!document.querySelector('flt-semantics-placeholder')");await evaluate("document.querySelector('flt-semantics-placeholder').click()");if(role!=='tailor')await click('Zahra Complex');await wait(has(role==='admin'?'Admin Dashboard':role==='reception'?'Reception Dashboard':role==='manager'?'Branch Manager Dashboard':role==='supervisor'?'Supervisor Dashboard':'My Tailor Tracking'));await sleep(400);}
   await send('Page.enable');await send('Runtime.enable');await send('Network.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   if(!process.env.CHECKOUT_ONLY){
   await account('admin');await screenshot('admin-dashboard');
@@ -125,7 +125,7 @@ try{
   await click('Notifications');await wait(has('New tailor assignment'));await screenshot('notification-inbox');await click('Mark all as read');await click('Close');
 
   const body=await evaluate('document.body.innerText');assert.ok(!body.includes('Total Sales')&&!body.includes('Administration'));
-  await click('My Tracking');await wait(has('My Tailor Tracking'));await click('Update progress');await wait(has('Work status'));await click('Save');await wait(has('Tracking updated.'));
+  await wait(has('My Tailor Tracking'));await click('Start work');await wait(has('Work started.'));
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(500);await screenshot('tailor-tracking-phone');
   const inProgress=(await get('tracking/'+mainInvoice.id)).job;
   await post('tracking/'+mainInvoice.id,{action:'progress',status:'Awaiting Review',version:inProgress.version});

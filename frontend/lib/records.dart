@@ -59,7 +59,7 @@ extension Records on AppState {
       {...methods, ...payments.map((p) => p['method'].toString())}.toList();
   Widget dashboard() {
     if (isMultiBranch) return adminDashboard();
-    if (isTailor) return tailorDashboard();
+    if (isTailor) return tailorQueue();
     final cards = [
       (
         'Total Sales',
@@ -526,13 +526,7 @@ extension Records on AppState {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text(
-                                            o['bill'],
-                                            style: const TextStyle(
-                                              color: green,
-                                              fontSize: 11,
-                                            ),
-                                          ),
+                                          invoiceLink(o),
                                           Text(
                                             displayDate(o['created_at']),
                                             style: const TextStyle(
@@ -544,7 +538,6 @@ extension Records on AppState {
                                       ),
                                     ],
                                   ),
-                                  onTap: () => receipt(o),
                                 ),
                                 DataCell(
                                   Column(
