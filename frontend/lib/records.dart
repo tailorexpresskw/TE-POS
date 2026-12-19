@@ -1005,6 +1005,51 @@ extension Records on AppState {
               Text('${o['customer_name']} · ${o['phone']}'),
               if ((o['cashier'] ?? '') != '')
                 Text('Created by · ${o['cashier']}'),
+
+              if (o['kind'] == 'sale' &&
+                  (o['document_type'] ?? 'invoice') == 'invoice' &&
+                  ![
+                    'Voided',
+                    'Refunded',
+                    'Delivered',
+                    'Closed',
+                  ].contains(o['status']) &&
+                  work.any(
+                    (task) =>
+                        !['Completed', 'Cancelled'].contains(task['status']),
+                  ))
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FilledButton.tonalIcon(
+                    onPressed: assigning
+                        ? null
+                        : () async {
+                            refresh(() => assigning = true);
+                            try {
+                              final updated = await assignInvoice(o);
+                              if (updated != null && dialogContext.mounted) {
+                                final fresh = Json.from(
+                                  await Api.get('orders/${o['id']}'),
+                                );
+                                if (dialogContext.mounted) {
+                                  refresh(() {
+                                    o = Json.from(fresh['order']);
+                                    work = AppState.maps(fresh['tasks']);
+                                  });
+                                }
+                              }
+                            } catch (e) {
+                              notice(e, error: true);
+                            } finally {
+                              if (dialogContext.mounted) {
+                                refresh(() => assigning = false);
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.content_cut, size: 17),
+                    label: const Text('Assign tailor'),
+                  ),
+                ),
               if (work.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -1132,35 +1177,6 @@ extension Records on AppState {
                   },
                   icon: const Icon(Icons.fact_check_outlined, size: 17),
                   label: const Text('Work details'),
-                ),
-                TextButton.icon(
-                  onPressed: assigning
-                      ? null
-                      : () async {
-                          refresh(() => assigning = true);
-                          try {
-                            final updated = await assignInvoice(o);
-                            if (updated != null && dialogContext.mounted) {
-                              final fresh = Json.from(
-                                await Api.get('orders/${o['id']}'),
-                              );
-                              if (dialogContext.mounted) {
-                                refresh(() {
-                                  o = Json.from(fresh['order']);
-                                  work = AppState.maps(fresh['tasks']);
-                                });
-                              }
-                            }
-                          } catch (e) {
-                            notice(e, error: true);
-                          } finally {
-                            if (dialogContext.mounted) {
-                              refresh(() => assigning = false);
-                            }
-                          }
-                        },
-                  icon: const Icon(Icons.content_cut, size: 17),
-                  label: const Text('Assign tailor'),
                 ),
               ],
               if (work.isNotEmpty) ...[

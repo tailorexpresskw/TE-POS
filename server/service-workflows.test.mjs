@@ -26,6 +26,31 @@ async function fixture(extraStaff=[]){
   return {app,base,cookies,members,call,invoice,detail,action,finish};
 }
 
+test('Branch invoices assign active tailors who can start and submit their own services',async()=>{
+  const {app,call,members,invoice,detail,action}=await fixture();
+  try{
+    assert.deepEqual((await call('tailors?branch=zahra','reception')).map(tailor=>tailor.id),[members.tailora,members.tailorb]);
+    await call('tailors?branch=avenues','reception',undefined,403);
+    await call('tailors?branch=zahra','tailora',undefined,403);
+    await call('members','admin',{id:members.tailorb,name:'tailorb',username:'tailorb',role:'tailor',branches:['zahra'],active:0});
+    assert.deepEqual((await call('tailors?branch=zahra','reception')).map(tailor=>tailor.id),[members.tailora]);
+
+    const sale=await call('orders','reception',invoice());
+    const ids=(await detail(sale.id)).job.tasks.map(task=>task.id);
+    await call('orders/'+sale.id,'reception',{action:'assign',tailorId:members.tailora,taskIds:ids,version:sale.version});
+    const tracking=await call('tracking?branch=zahra','tailora');
+    assert.equal(tracking.jobs[0].bill,sale.bill);
+    await action(sale.id,'tailora',{action:'progress',status:'In Progress',taskIds:[ids[0]]});
+    await action(sale.id,'tailora',{action:'progress',status:'Awaiting Review',taskIds:ids});
+    assert.ok((await detail(sale.id)).job.tasks.every(task=>task.status==='Awaiting Review'));
+    assert.equal((await call('orders/'+sale.id)).order.status,'Ongoing');
+    assert.ok((await call('notifications','reception')).items.some(alert=>alert.type==='review'&&alert.order_id===sale.id));
+    await action(sale.id,'tailora',{action:'ready',taskIds:ids},403);
+    await action(sale.id,'reception',{action:'ready',taskIds:ids});
+    assert.equal((await call('orders/'+sale.id)).order.status,'Prepared');
+  }finally{await app.close();}
+});
+
 test('Ready, accounting, payment reconciliation, customer tracking and monthly Excel',async()=>{
   const {app,base,cookies,members,call,invoice}=await fixture([['accountant','accounting','zahra']]);
   try {

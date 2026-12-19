@@ -206,6 +206,13 @@ async function read(member:Row,path:string[],url:URL):Promise<any> {
   if(member.role==='accounting')check(path[0]==='data'||(path[0]==='orders'&&path[1]&&!path[2]),'Accounting access is limited to sales and payments.',403);
   if(path[0]==='tracking')return tracking.read(member,path[1],url);
   if(member.role!=='accounting')tracking.office(member);
+  if(path[0]==='tailors'){
+    const branch=text(url.searchParams.get('branch'),100);
+    await branchAccess(member,branch);
+    const staff=await all(`SELECT id,name,role,branches FROM members WHERE active=1 AND role='tailor'
+      AND EXISTS(SELECT 1 FROM json_each(members.branches) WHERE value=?) ORDER BY name COLLATE NOCASE,id`,branch);
+    return staff.map(person=>({...person,branches:JSON.parse(person.branches)}));
+  }
   if(path[0]==='coupons')return coupons();
   if(path[0]==='delivery-options'){const branch=text(url.searchParams.get('branch'),100);await branchAccess(member,branch);check(runtime.deliveries,'Delivery integration is unavailable.',503);return runtime.deliveries.checkoutOptions(branch);}
   if(path[0]==='dashboard'){const [start,end]=dateRange(url);return tracking.dashboard(member,url,start,end);}

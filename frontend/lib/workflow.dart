@@ -48,12 +48,6 @@ extension Workflow on AppState {
         boot?['staff'],
       ).where((s) => s['id'] == id).firstOrNull?['name'] ??
       fallback;
-  List<Json> branchTailors(String branchId) => AppState.maps(boot?['staff'])
-      .where(
-        (s) =>
-            s['role'] == 'tailor' && (s['branches'] as List).contains(branchId),
-      )
-      .toList();
   Widget jobMetrics({bool compact = false}) => LayoutBuilder(
     builder: (ctx, box) {
       final metrics = [
@@ -471,7 +465,7 @@ extension Workflow on AppState {
           children: [
             invoiceLink(job),
             badge(
-              job['job_status'] ?? 'Pending',
+              workStatusLabel(job['job_status']),
               color: job['job_status'] == 'Completed'
                   ? green
                   : job['job_status'] == 'On Hold'
@@ -523,6 +517,8 @@ extension Workflow on AppState {
               icon: const Icon(Icons.history, size: 15),
               label: const Text('Job details'),
             ),
+            if (isTailor)
+              ...tailorWorkButtons(job, AppState.maps(job['tasks'])),
             if (isTailor &&
                 job['order_status'] == 'Ongoing' &&
                 job['ready_eligible'] == true)
@@ -707,7 +703,10 @@ extension Workflow on AppState {
     ),
   );
   Future<String?> chooseTailor(String invoiceBranch, String current) async {
-    return showDialog<String>(
+    final roster = Api.get(
+      'tailors?branch=${Uri.encodeQueryComponent(invoiceBranch)}',
+    ).then(AppState.maps);
+    final chosen = await showDialog<String>(
       context: context,
       builder: (ctx) => Dialog(
         child: ConstrainedBox(
@@ -717,37 +716,52 @@ extension Workflow on AppState {
             children: [
               modalHeader('Assign tailor - ${branchLabel(invoiceBranch)}', ctx),
               Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    ListTile(
-                      title: const Text('Assign later / Unassigned'),
-                      leading: const Icon(Icons.person_outline),
-                      trailing: current.isEmpty
-                          ? const Icon(Icons.check, color: green)
-                          : null,
-                      onTap: () => Navigator.pop(ctx, ''),
-                    ),
-                    if (branchTailors(invoiceBranch).isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text(
-                          'No active tailors are configured for this branch. An Admin can add them under Administration.',
+                child: FutureBuilder<List<Json>>(
+                  future: roster,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(snapshot.error.toString()),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return const LinearProgressIndicator();
+                    }
+                    final tailors = snapshot.data!;
+                    return ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        ListTile(
+                          title: const Text('Assign later / Unassigned'),
+                          leading: const Icon(Icons.person_outline),
+                          trailing: current.isEmpty
+                              ? const Icon(Icons.check, color: green)
+                              : null,
+                          onTap: () => Navigator.pop(ctx, ''),
                         ),
-                      ),
-                    ...branchTailors(invoiceBranch).map(
-                      (t) => ListTile(
-                        title: Text(t['name']),
-                        subtitle: Text(branchLabel(invoiceBranch)),
-                        leading: const Icon(Icons.content_cut),
-                        trailing: t['id'] == current
-                            ? const Icon(Icons.check, color: green)
-                            : null,
-                        onTap: () => Navigator.pop(ctx, t['id']),
-                      ),
-                    ),
-                  ],
+                        if (tailors.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text(
+                              'No active tailors are configured for this branch. An Admin can add them under Administration.',
+                            ),
+                          ),
+                        ...tailors.map(
+                          (t) => ListTile(
+                            title: Text(t['name']),
+                            subtitle: Text(branchLabel(invoiceBranch)),
+                            leading: const Icon(Icons.content_cut),
+                            trailing: t['id'] == current
+                                ? const Icon(Icons.check, color: green)
+                                : null,
+                            onTap: () => Navigator.pop(ctx, t['id']),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
@@ -755,6 +769,17 @@ extension Workflow on AppState {
         ),
       ),
     );
+    if (chosen == null || chosen.isEmpty || !mounted || boot == null) {
+      return chosen;
+    }
+    final tailors = await roster;
+    if (!mounted || boot == null) return null;
+    final staff = {
+      for (final person in AppState.maps(boot?['staff'])) person['id']: person,
+      for (final tailor in tailors) tailor['id']: tailor,
+    };
+    update(() => boot!['staff'] = staff.values.toList());
+    return chosen;
   }
 
   Future<Json?> assignInvoice(Json invoice) async {
@@ -763,15 +788,13 @@ extension Workflow on AppState {
     final tasks = AppState.maps(
       detail['tasks'],
     ).where((t) => !['Completed', 'Cancelled'].contains(t['status'])).toList();
-    final taskIds = tasks.isEmpty
-        ? null
-        : await chooseServiceTasks(
-            tasks,
-            title: 'Assign services / whole invoice',
-          );
-    if (tasks.isNotEmpty && taskIds == null) return null;
+    final taskIds = await chooseServiceTasks(
+      tasks,
+      title: 'Assign services / whole invoice',
+    );
+    if (taskIds == null) return null;
     final selectedTasks = tasks
-        .where((t) => taskIds?.contains(t['id']) ?? false)
+        .where((t) => taskIds.contains(t['id']))
         .toList();
     final chosen = await chooseTailor(
       current['branch'],
@@ -780,15 +803,11 @@ extension Workflow on AppState {
     if (chosen == null) return null;
     var reason = '';
     if (selectedTasks.any(
-          (t) =>
-              t['tailor_id'] != null &&
-              t['tailor_id'] != chosen &&
-              t['status'] != 'Pending',
-        ) ||
-        (tasks.isEmpty &&
-            (current['tailor_id'] ?? '') != chosen &&
-            current['tailor_id'] != null &&
-            current['job_status'] != 'Pending')) {
+      (t) =>
+          t['tailor_id'] != null &&
+          t['tailor_id'] != chosen &&
+          t['status'] != 'Pending',
+    )) {
       final answer = await form('Reassign work', [
         const Field(
           'reason',
@@ -806,7 +825,7 @@ extension Workflow on AppState {
         'tailorId': chosen,
         'version': current['version'],
         'reason': reason,
-        'taskIds': ?taskIds,
+        'taskIds': taskIds,
       }),
     );
     updated['tailor_name'] = chosen.isEmpty
@@ -815,6 +834,88 @@ extension Workflow on AppState {
     await loadData();
     notice(chosen.isEmpty ? 'Invoice left unassigned.' : 'Tailor assigned.');
     return updated;
+  }
+
+  String workStatusLabel(dynamic status) => status == 'Awaiting Review'
+      ? 'Ready for review'
+      : status as String? ?? 'Pending';
+
+  List<Widget> tailorWorkButtons(
+    Json job,
+    List<Json> tasks, {
+    Future<void> Function()? onSaved,
+  }) {
+    if (['Closed', 'Delivered'].contains(job['order_status'])) return [];
+    final unfinished = tasks
+        .where(
+          (task) =>
+              ['Pending', 'In Progress', 'On Hold'].contains(task['status']),
+        )
+        .toList();
+    final startable = unfinished
+        .where((task) => task['status'] != 'In Progress')
+        .toList();
+    return [
+      if (startable.isNotEmpty)
+        OutlinedButton.icon(
+          onPressed: busy
+              ? null
+              : () => setTailorWork(
+                  job,
+                  startable,
+                  ready: false,
+                  onSaved: onSaved,
+                ),
+          icon: const Icon(Icons.play_arrow_outlined, size: 18),
+          label: const Text('Start work'),
+        ),
+      if (unfinished.isNotEmpty)
+        FilledButton.icon(
+          onPressed: busy
+              ? null
+              : () => setTailorWork(
+                  job,
+                  unfinished,
+                  ready: true,
+                  onSaved: onSaved,
+                ),
+          icon: const Icon(Icons.check_circle_outline, size: 18),
+          label: const Text('Mark ready'),
+        ),
+    ];
+  }
+
+  Future<void> setTailorWork(
+    Json job,
+    List<Json> tasks, {
+    required bool ready,
+    Future<void> Function()? onSaved,
+  }) async {
+    final ids = await chooseServiceTasks(
+      tasks,
+      title: ready ? 'Send finished services for review' : 'Start services',
+    );
+    if (ids == null || !mounted) return;
+    final status = ready ? 'Awaiting Review' : 'In Progress';
+    var saved = false;
+    await run(() async {
+      await Api.post('tracking/${job['id']}', {
+        'action': 'progress',
+        'status': status,
+        'version': job['version'],
+        'taskIds': ids,
+      });
+      saved = true;
+      if (screen == 7 && jobStatuses.contains(jobFilter)) {
+        update(() {
+          jobFilter = 'All';
+          jobOffset = 0;
+        });
+      }
+      await loadData();
+      notice(ready ? 'Ready for reception review.' : 'Work started.');
+    });
+    if (saved && mounted && onSaved != null) await onSaved();
   }
 
   Future<void> updateJob(Json job, {bool noteOnly = false, Json? task}) async {

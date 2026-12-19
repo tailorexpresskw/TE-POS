@@ -17,6 +17,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final calls = <Json>[];
+        final rosterBranches = <String?>[];
         var version = 0;
         Json? customerSignature;
         final tasks = <Json>[
@@ -128,14 +129,19 @@ void main() {
                       'role': 'tailor',
                       'branches': ['zahra'],
                     },
-                    {
-                      'id': 'b',
-                      'name': 'Tailor B',
-                      'role': 'tailor',
-                      'branches': ['zahra'],
-                    },
                   ],
                 };
+                break;
+              case '/api/tailors':
+                rosterBranches.add(request.url.queryParameters['branch']);
+                data = [
+                  {
+                    'id': 'b',
+                    'name': 'Tailor B',
+                    'role': 'tailor',
+                    'branches': ['zahra'],
+                  },
+                ];
                 break;
               case '/api/orders/invoice-one':
                 data = {
@@ -202,11 +208,8 @@ void main() {
         expect(calls.last['strokes'].first.length, greaterThan(1));
         expect(find.textContaining('Signed ·'), findsOneWidget);
         expect(sign, findsNothing);
-        Navigator.of(state.context).pop();
-        await tester.pumpAndSettle();
-        await shown;
-
-        final assignment = state.assignInvoice(order());
+        await tester.ensureVisible(find.text('Assign tailor'));
+        await tester.tap(find.text('Assign tailor'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Whole invoice / all services'));
         await tester.pump();
@@ -216,7 +219,6 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Tailor B'));
         await tester.pumpAndSettle();
-        await assignment;
         expect(calls.lastWhere((c) => c['action'] == 'assign')['taskIds'], [
           'work-a',
         ]);
@@ -224,6 +226,9 @@ void main() {
           calls.lastWhere((c) => c['action'] == 'assign')['tailorId'],
           'b',
         );
+        Navigator.of(state.context).pop();
+        await tester.pumpAndSettle();
+        await shown;
 
         tasks.first['status'] = 'Awaiting Review';
         final opened = state.jobDetail(job());
@@ -245,6 +250,7 @@ void main() {
 
         final backjob = state.createBackjob(job(), tasks.first);
         await tester.pumpAndSettle();
+        expect(rosterBranches, ['zahra', 'zahra']);
         await tester.tap(find.text('Tailor B'));
         await tester.pumpAndSettle();
         await tester.tap(find.byType(DropdownButtonFormField<String>));

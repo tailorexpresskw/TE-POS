@@ -279,7 +279,9 @@ extension ServiceOperations on AppState {
             job['customer_name'] ?? '',
             style: const TextStyle(fontSize: 20),
           ),
-          Text('${branchLabel(job['branch'])} · ${job['job_status']}'),
+          Text(
+            '${branchLabel(job['branch'])} · ${workStatusLabel(job['job_status'])}',
+          ),
           const SizedBox(height: 8),
           workStatusActions(job, tasks, () async {
             Navigator.pop(context);
@@ -306,7 +308,7 @@ extension ServiceOperations on AppState {
                     runSpacing: 8,
                     children: [
                       badge(
-                        task['status'],
+                        workStatusLabel(task['status']),
                         color: task['status'] == 'Completed'
                             ? green
                             : Colors.orange,
@@ -330,6 +332,15 @@ extension ServiceOperations on AppState {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      if (isTailor)
+                        ...tailorWorkButtons(
+                          job,
+                          [task],
+                          onSaved: () async {
+                            Navigator.pop(context);
+                            await jobDetail(job);
+                          },
+                        ),
                       if ((isTailor || isManager) &&
                           task['tailor_id'] != null &&
                           ![

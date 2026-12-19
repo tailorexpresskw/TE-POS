@@ -65,6 +65,17 @@ void main() {
           'tailor_name': 'Test Tailor',
           'tailor_active': 1,
           'job_status': status,
+          'order_status': 'Ongoing',
+          if (role == 'tailor')
+            'tasks': [
+              {
+                'id': 'work-1',
+                'name': 'Hem- Skirt',
+                'quantity': 1,
+                'tailor_id': 'tailor-1',
+                'status': status,
+              },
+            ],
           'version': version,
           'assigned_at': '2026-11-02T10:00:00Z',
           'created_at': '2026-11-02T10:00:00Z',
@@ -143,8 +154,12 @@ void main() {
             case '/api/tracking/job-1':
               if (request.method == 'POST') {
                 final body = jsonDecode(request.body);
-                expect(body['status'], 'In Progress');
-                expect(body['version'], 0);
+                expect(
+                  body['status'],
+                  version == 0 ? 'In Progress' : 'Awaiting Review',
+                );
+                expect(body['version'], version);
+                expect(body['taskIds'], ['work-1']);
                 status = body['status'];
                 version++;
                 data = job();
@@ -315,12 +330,16 @@ void main() {
         if (role == 'tailor') {
           expect(find.text('Assign tailor'), findsNothing);
           expect(find.text('Invoice / WhatsApp'), findsNothing);
-          await tester.ensureVisible(find.text('Update progress'));
-          await tester.tap(find.text('Update progress'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Save'));
+          await tester.ensureVisible(find.text('Start work'));
+          await tester.tap(find.text('Start work'));
           await tester.pumpAndSettle();
           expect(status, 'In Progress');
+          expect(find.text('Start work'), findsNothing);
+          await tester.ensureVisible(find.text('Mark ready'));
+          await tester.tap(find.text('Mark ready'));
+          await tester.pumpAndSettle();
+          expect(status, 'Awaiting Review');
+          expect(find.text('Ready for review'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
         if (role == 'admin') {

@@ -110,6 +110,7 @@ export function createTracking(deps:WorkflowDeps){
       return publicJob((await job(member,id))!,member);
     }
     const quick = action === 'start' || action === 'ready';
+    if(action==='progress')check(!['Closed','Delivered'].includes(sale.status),'This order is already finished.',409);
     check(quick || ['progress','note','review'].includes(action),'Invalid tracking action.');
     if (quick) {
       office(member);
@@ -130,7 +131,10 @@ export function createTracking(deps:WorkflowDeps){
     else{
       check(JOB_STATUSES.includes(status)&&status!=='Completed','Submit finished work for reception review before completion.',403);
       const transitions:Record<string,string[]>={'Pending':['In Progress','On Hold'],'In Progress':['On Hold','Awaiting Review'],'On Hold':['In Progress'],'Awaiting Review':[],'Completed':[]};
-      check(chosen.every(w=>transitions[w.status]?.includes(status)),'Use the next work status. Approved work requires a backjob.');
+      const tailorSubmitting=member.role==='tailor'&&status==='Awaiting Review';
+      check(chosen.every(w=>transitions[w.status]?.includes(status)||
+        (tailorSubmitting&&['Pending','On Hold'].includes(w.status))),
+        'Use the next work status. Approved work requires a backjob.');
     }
     const m=mutation(member,sale,body.version,'work.'+action,{taskIds:chosen.map(w=>w.id),to:action==='note'?'':status,note});
     const operations=[];
